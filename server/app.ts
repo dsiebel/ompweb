@@ -5,6 +5,7 @@ import { browserLink, type BrowserLinkData } from "@/lib/browser-link";
 import { hostLinkSocket, type LinkSocketData } from "@/lib/hosts/hub";
 import { maintenanceSocket, type MaintenanceSocketData } from "@/lib/hosts/maintenance-hub";
 import { proxy } from "@/proxy";
+import { terminalLink, type TerminalSocketData } from "@/lib/terminal-service";
 import { ensureOmpRunner } from "@/lib/omp/runner-fetch";
 import { register } from "../instrumentation.node";
 import { finalizeResponse, INDEX_CACHE, renderIndex, serveFile, stylesheetFirst } from "./http";
@@ -30,6 +31,9 @@ function isBrowserSocket(ws: ServerSocket): ws is Bun.ServerWebSocket<BrowserLin
 }
 function isMaintenanceSocket(ws: ServerSocket): ws is Bun.ServerWebSocket<MaintenanceSocketData> {
   return "kind" in ws.data && ws.data.kind === "maintenance";
+}
+function isTerminalSocket(ws: ServerSocket): ws is Bun.ServerWebSocket<TerminalSocketData> {
+  return "kind" in ws.data && ws.data.kind === "terminal";
 }
 // Not a browser link: a host link (the only other upgrade).
 const asLink = (ws: ServerSocket) => ws as Bun.ServerWebSocket<LinkSocketData>;
@@ -163,19 +167,23 @@ export function startServer(options: { port: number; hostname: string; dev: bool
       open: (ws: ServerSocket) => {
         if (isBrowserSocket(ws)) browserLink.open(ws);
         else if (isMaintenanceSocket(ws)) maintenanceSocket.open(ws);
+        else if (isTerminalSocket(ws)) terminalLink.open(ws);
       },
       message: (ws: ServerSocket, data: string | Uint8Array) => {
         if (isBrowserSocket(ws)) browserLink.message(ws, data);
         else if (isMaintenanceSocket(ws)) maintenanceSocket.message(ws, data);
+        else if (isTerminalSocket(ws)) terminalLink.message(ws, data);
         else hostLinkSocket.message(asLink(ws), data);
       },
       drain: (ws: ServerSocket) => {
         if (isBrowserSocket(ws)) browserLink.drain(ws);
+        else if (isTerminalSocket(ws)) terminalLink.drain(ws);
         else if (!isMaintenanceSocket(ws)) hostLinkSocket.drain(asLink(ws));
       },
       close: (ws: ServerSocket, code: number) => {
         if (isBrowserSocket(ws)) browserLink.close(ws, code);
         else if (isMaintenanceSocket(ws)) maintenanceSocket.close(ws);
+        else if (isTerminalSocket(ws)) terminalLink.close(ws);
         else hostLinkSocket.close(asLink(ws));
       },
     },

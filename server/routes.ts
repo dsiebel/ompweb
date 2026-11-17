@@ -74,6 +74,7 @@ import * as skillsUpdate from "@/app/api/skills/update/route";
 import * as sttJobIdAudio from "@/app/api/stt/[jobId]/audio/route";
 import * as sttJobId from "@/app/api/stt/[jobId]/route";
 import * as stt from "@/app/api/stt/route";
+import * as terminalLink from "@/app/api/terminal/link/route";
 import * as transportMetrics from "@/app/api/transport-metrics/route";
 import * as uploadsId from "@/app/api/uploads/[id]/route";
 import * as uploads from "@/app/api/uploads/route";
@@ -85,9 +86,10 @@ import * as worktrees from "@/app/api/worktrees/route";
 import type { BrowserLinkData } from "@/lib/browser-link";
 import type { LinkSocketData } from "@/lib/hosts/hub";
 import type { MaintenanceSocketData } from "@/lib/hosts/maintenance-hub";
+import type { TerminalSocketData } from "@/lib/terminal-service";
 
 /** What Bun keeps on an upgraded socket: application, maintenance API, or browser transport. */
-export type ServerSocketData = LinkSocketData | MaintenanceSocketData | BrowserLinkData;
+export type ServerSocketData = LinkSocketData | MaintenanceSocketData | BrowserLinkData | TerminalSocketData;
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 // never: each handler narrows its own params; the router passes Record<string, string | string[]>.
@@ -177,6 +179,7 @@ export const ROUTE_MODULES: Record<string, RouteModule> = {
   "stt/[jobId]/audio": sttJobIdAudio,
   "stt/[jobId]": sttJobId,
   "stt": stt,
+  "terminal/link": terminalLink,
   "transport-metrics": transportMetrics,
   "uploads/[id]": uploadsId,
   "uploads": uploads,
