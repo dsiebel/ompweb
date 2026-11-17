@@ -29,6 +29,8 @@ export const TERMINAL_LIMITS = {
   maxCwdLength: 4096,
   /** Longest single binary frame either way (a paste, or one PTY chunk). */
   maxFrameBytes: 1024 * 1024,
+  /** How long the server keeps a shell whose socket is gone (and the browser keeps redialling). */
+  graceMs: 120_000,
 } as const;
 
 export interface TerminalReadyMessage {

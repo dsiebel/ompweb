@@ -13,6 +13,7 @@
 import {
   decodeTerminalFrame,
   encodeTerminalFrame,
+  TERMINAL_LIMITS,
   TERMINAL_LINK_PATH,
   type TerminalClientMessage,
   type TerminalServerMessage,
@@ -32,7 +33,7 @@ export interface TerminalClientOptions {
   url?: string;
   /** Test seam: build the socket (the real one is `new WebSocket(url)`). */
   connect?: (url: string) => WebSocket;
-  /** Keep redialling for this long without a socket; the server's grace is 30 s. */
+  /** Keep redialling for this long without a socket; defaults to the server's grace. */
   resumeMs?: number;
   reconnectStartMs?: number;
   reconnectMaxMs?: number;
@@ -74,7 +75,7 @@ export class TerminalClient {
     this.events = events;
     this.url = options.url ?? socketUrl();
     this.connect = options.connect ?? ((url) => new WebSocket(url));
-    this.resumeMs = options.resumeMs ?? 30_000;
+    this.resumeMs = options.resumeMs ?? TERMINAL_LIMITS.graceMs;
     this.reconnectStartMs = options.reconnectStartMs ?? 1_000;
     this.reconnectMaxMs = options.reconnectMaxMs ?? 10_000;
     this.reconnectDelay = this.reconnectStartMs;

@@ -4,7 +4,7 @@
  * One WebSocket (`/api/terminal/link`, `app/api/terminal/link/route.ts`) per
  * browser tab that opened a terminal; each shell is a Bun PTY spawned in the
  * workspace the tab belongs to. Nothing here is durable: a shell lives only as
- * long as its PTY, dies with the tab, after the reconnect grace (30 s) or after
+ * long as its PTY, dies with the tab, after the reconnect grace (2 min) or after
  * `idleMs` (30 min) without input or output, and never touches the host daemon
  * or a database.
  *
@@ -31,7 +31,7 @@ import { requestOwner } from "./web-auth";
 /** Mutable so tests can shorten or tighten the limits. */
 export const terminalLimits = {
   maxTerminals: TERMINAL_LIMITS.maxTerminals as number,
-  graceMs: 120_000,
+  graceMs: TERMINAL_LIMITS.graceMs as number,
   idleMs: 30 * 60_000,
   /** Output queued per shell while its socket is congested or gone; past it the shell ends. */
   pendingBytes: 4 * 1024 * 1024,
