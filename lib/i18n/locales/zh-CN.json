@@ -2008,6 +2008,7 @@
   "modelsConfig.disconnectAccountTitle": "断开账户？",
   "modelsConfig.disconnectAccountBody": "omp 将删除 {label} 的已存储凭据。此提供商的其他账户保持连接。",
   "mainTabs.label": "主窗格标签页",
+  "mainTabs.newTab": "新建标签页",
   "mainTabs.close": "关闭",
   "mainTabs.closeTab": "关闭 {label}",
   "mainTabs.emptyTitle": "没有打开的标签页",

@@ -1,11 +1,22 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { MessageCircleQuestion, MessageSquareText, SquareTerminal, X } from "lucide-react";
+import { MessageCircleQuestion, MessageSquareText, Plus, SquareTerminal, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { getFileIcon } from "./FileIcons";
-import { RunningSessionIndicator } from "./SessionSidebar-chrome";
+import { RunningSessionIndicator, SidebarPortalMenu } from "./SessionSidebar-chrome";
 import type { FileMainTab, MainTab, TerminalMainTab } from "./main-tabs";
+
+/** One entry of the strip's "+" menu; `MainTabs` only renders them, `AppShell` owns the actions. */
+export interface NewTabItem {
+  id: string;
+  label: string;
+  icon?: ReactNode;
+  onSelect: () => void;
+  disabled?: boolean;
+  /** Why the item is disabled, shown on hover. */
+  title?: string;
+}
 
 interface Props {
   tabs: MainTab[];
@@ -37,8 +48,12 @@ interface Props {
   renderFile: (tab: FileMainTab, active: boolean) => ReactNode;
   /** Renders one terminal tab. Terminals stay mounted like file tabs; each owns its socket. */
   renderTerminal?: (tab: TerminalMainTab, active: boolean) => ReactNode;
-  /** Always-visible strip toolbar (e.g. "new terminal"), beside the active file tab's actions. */
-  actions?: ReactNode;
+  /**
+   * Entries of the strip's "+" menu: a new agent session, a terminal, and
+   * whatever comes next. The "+" sits right after the last tab and stays in
+   * view while the tab list scrolls.
+   */
+  newTabItems?: readonly NewTabItem[];
   /** Shown when no tab is open at all. */
   empty: ReactNode;
   /** With no tab open: show the chat's onboarding screen instead of the empty hint. */
@@ -98,10 +113,13 @@ function paneStyle(active: boolean, flex: boolean): CSSProperties {
  * underline, close button) but keeps its own semantics: every tab here is
  * content, not a right-panel navigation view.
  */
-export function MainTabs({ tabs, activeTabId, onSelectTab, onCloseTab, labelFor, runningSessionIds, awaitingInputSessionIds, attentionSessionIds, fileActions, actions, chat, renderFile, renderTerminal, empty, showOnboarding = false }: Props) {
+export function MainTabs({ tabs, activeTabId, onSelectTab, onCloseTab, labelFor, runningSessionIds, awaitingInputSessionIds, attentionSessionIds, fileActions, newTabItems, chat, renderFile, renderTerminal, empty, showOnboarding = false }: Props) {
   const { t } = useI18n();
   const listRef = useRef<HTMLDivElement>(null);
+  const newTabAnchorRef = useRef<HTMLButtonElement>(null);
+  const [newTabMenuOpen, setNewTabMenuOpen] = useState(false);
   const [hoveredClose, setHoveredClose] = useState<string | null>(null);
+  const newTabMenu = newTabItems && newTabItems.length > 0 ? newTabItems : null;
   const active = tabs.find((tab) => tab.id === activeTabId) ?? null;
 
   // Keep the selected tab visible when the strip overflows.
@@ -150,7 +168,7 @@ export function MainTabs({ tabs, activeTabId, onSelectTab, onCloseTab, labelFor,
 
   return (
     <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, minWidth: 0 }}>
-      {tabs.length > 0 && (
+      {(tabs.length > 0 || newTabMenu) && (
       <div style={{ display: "flex", alignItems: "stretch", flexShrink: 0, background: "var(--bg-panel)", borderBottom: "1px solid var(--border)", minHeight: "var(--tab-height)" }}>
         <div
           ref={listRef}
@@ -158,7 +176,7 @@ export function MainTabs({ tabs, activeTabId, onSelectTab, onCloseTab, labelFor,
           aria-label={t("mainTabs.label")}
           aria-orientation="horizontal"
           className="tabbar-scroll"
-          style={{ display: "flex", alignItems: "flex-end", overflowX: "auto", flex: 1, minWidth: 0, height: "var(--tab-height)" }}
+          style={{ display: "flex", alignItems: "flex-end", overflowX: "auto", flex: "0 1 auto", minWidth: 0, height: "var(--tab-height)" }}
         >
           {tabs.map((tab) => {
             const isActive = tab.id === activeTabId;
@@ -279,8 +297,65 @@ export function MainTabs({ tabs, activeTabId, onSelectTab, onCloseTab, labelFor,
             );
           })}
         </div>
-        {actions}
-        {fileActions}
+        {newTabMenu && (
+          <>
+            <button
+              ref={newTabAnchorRef}
+              type="button"
+              className="main-tabs-new-tab"
+              onClick={() => setNewTabMenuOpen((open) => !open)}
+              title={t("mainTabs.newTab")}
+              aria-label={t("mainTabs.newTab")}
+              aria-haspopup="menu"
+              aria-expanded={newTabMenuOpen}
+            >
+              <Plus size={14} strokeWidth={2} aria-hidden="true" />
+            </button>
+            <SidebarPortalMenu
+              anchor={newTabAnchorRef}
+              open={newTabMenuOpen}
+              onClose={() => setNewTabMenuOpen(false)}
+              align="start"
+              minWidth={190}
+            >
+              {newTabMenu.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="menuitem"
+                  className="sidebar-menu-item"
+                  data-new-tab-item={item.id}
+                  disabled={item.disabled}
+                  title={item.title}
+                  onClick={() => {
+                    if (item.disabled) return;
+                    item.onSelect();
+                  }}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    width: "100%",
+                    padding: "7px 9px",
+                    border: "none",
+                    borderRadius: 6,
+                    background: "transparent",
+                    color: item.disabled ? "var(--text-dim)" : "var(--text)",
+                    cursor: item.disabled ? "not-allowed" : "pointer",
+                    textAlign: "left",
+                    fontSize: 12,
+                  }}
+                >
+                  {item.icon && <span style={{ display: "inline-flex", flexShrink: 0, color: item.disabled ? "var(--text-dim)" : "var(--text-muted)" }}>{item.icon}</span>}
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </SidebarPortalMenu>
+          </>
+        )}
+        {fileActions && (
+          <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", flexShrink: 0 }}>{fileActions}</div>
+        )}
       </div>
       )}
       <div id="main-tab-panel" role="tabpanel" aria-label={active ? tabTitle(active, labelFor) : t("mainTabs.label")} style={{ flex: 1, minHeight: 0, minWidth: 0, position: "relative", overflow: "hidden" }}>

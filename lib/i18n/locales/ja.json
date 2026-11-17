@@ -2008,6 +2008,7 @@
   "modelsConfig.disconnectAccountTitle": "アカウントを切断しますか？",
   "modelsConfig.disconnectAccountBody": "omp は {label} の保存済み資格情報を削除します。このプロバイダーの他のアカウントは接続されたままです。",
   "mainTabs.label": "メインペーンのタブ",
+  "mainTabs.newTab": "新しいタブ",
   "mainTabs.close": "閉じる",
   "mainTabs.closeTab": "{label} を閉じる",
   "mainTabs.emptyTitle": "開いているタブはありません",

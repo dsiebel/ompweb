@@ -18,7 +18,7 @@ import { notificationHistory, useNotificationHistory, useUnreadNotificationCount
 import { ConfirmDialog } from "./ui/field";
 import { ThemedSelect } from "./ui/primitives";
 import { ChatWindow } from "./ChatWindow";
-import { MainTabs } from "./MainTabs";
+import { MainTabs, type NewTabItem } from "./MainTabs";
 import { TerminalPane } from "./TerminalPane";
 import { FileViewer } from "./FileViewer";
 import {
@@ -49,7 +49,7 @@ import { NotificationBell } from "./NotificationBell";
 import { BranchNavigator } from "./BranchNavigator";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { CommandPaletteMount } from "./CommandPaletteMount";
-import { AtSign, Check, ChevronDown, Command, Copy, Download, Ellipsis, FileX, Folder, GitBranch, History, LocateFixed, Menu, PanelLeft, PanelRight, Server, Terminal, Wand2, Zap } from "lucide-react";
+import { AtSign, Check, ChevronDown, Command, Copy, Download, Ellipsis, FileX, Folder, GitBranch, History, LocateFixed, Menu, MessageSquareText, PanelLeft, PanelRight, Server, SquareTerminal, Terminal, Wand2, Zap } from "lucide-react";
 import { ThemeSwitcher } from "./ThemeSwitcher";
 import { translate, useI18n } from "@/lib/i18n";
 import { formatApiError } from "@/lib/i18n/api-error";
@@ -1999,25 +1999,37 @@ export function AppShell({ appName }: { appName: string }) {
   }, [terminalTransport, isCompactOverlay, isMobile, t, setRightPanelOpen, setSidebarOpen]);
 
   const newTerminalBlocked = terminalTransport === "sse";
-  const newTerminalActions = (
-    <div style={{ display: "flex", alignItems: "center", flexShrink: 0, padding: "0 2px" }}>
-      <button
-        type="button"
-        onClick={() => handleNewTerminal(newTerminalTarget.cwd, newTerminalTarget.hostId)}
-        title={newTerminalBlocked ? t("terminal.needsWebSocket") : t("appShell.newTerminal")}
-        aria-label={t("appShell.newTerminal")}
-        aria-disabled={newTerminalBlocked ? true : undefined}
-        style={{
-          display: "flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, padding: 0,
-          background: "none", border: "none", borderRadius: "var(--radius-control)",
-          color: newTerminalBlocked ? "var(--text-dim)" : "var(--text-muted)",
-          cursor: newTerminalBlocked ? "not-allowed" : "pointer", opacity: newTerminalBlocked ? 0.5 : 1,
-        }}
-      >
-        <Terminal size={13} strokeWidth={2} aria-hidden="true" />
-      </button>
-    </div>
-  );
+
+  // The strip's "+": one menu for every way to open a new tab. Adding a kind of
+  // tab means adding an item here; `MainTabs` only renders the list.
+  const handleNewTabSession = useCallback(() => {
+    handleNewSession(randomUUID(), activePoolProject ? null : activeCwd, activeHostId, activePoolProject ?? undefined);
+  }, [handleNewSession, activeCwd, activeHostId, activePoolProject]);
+  const terminalTargetBlocked = newTerminalBlocked
+    ? t("terminal.needsWebSocket")
+    : !newTerminalTarget.cwd
+      ? t("terminal.selectWorkspace")
+      : (newTerminalTarget.hostId ?? LOCAL_HOST_ID) !== LOCAL_HOST_ID
+        ? t("terminal.localOnly")
+        : null;
+  const newTabItems: NewTabItem[] = [
+    {
+      id: "session",
+      label: t("appShell.newSession"),
+      icon: <MessageSquareText size={14} strokeWidth={1.9} aria-hidden="true" />,
+      onSelect: handleNewTabSession,
+      disabled: !activeCwd && !activePoolProject,
+      title: !activeCwd && !activePoolProject ? t("sessionSidebar.selectProjectFirst") : t("appShell.newSession"),
+    },
+    {
+      id: "terminal",
+      label: t("appShell.newTerminal"),
+      icon: <SquareTerminal size={14} strokeWidth={1.9} aria-hidden="true" />,
+      onSelect: () => handleNewTerminal(newTerminalTarget.cwd, newTerminalTarget.hostId),
+      disabled: Boolean(terminalTargetBlocked),
+      title: terminalTargetBlocked ?? t("appShell.newTerminal"),
+    },
+  ];
 
   // File-panel integrations: every action works on the active tab so the right
   // panel behaves like an editor toolbar, not just a tab strip.
@@ -3219,7 +3231,7 @@ export function AppShell({ appName }: { appName: string }) {
             runningSessionIds={sessionActivity.running}
             awaitingInputSessionIds={sessionActivity.awaitingInput}
             attentionSessionIds={attentionSessionIds}
-            actions={newTerminalActions}
+            newTabItems={newTabItems}
             fileActions={activeFileTab ? mainTabFileActions : undefined}
             chat={chatMainBody}
             showOnboarding={!showChat}

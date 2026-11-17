@@ -2048,6 +2048,7 @@
   "modelsConfig.disconnectAccountTitle": "Disconnect account?",
   "modelsConfig.disconnectAccountBody": "omp will delete the stored credential for {label}. Other accounts for this provider stay connected.",
   "mainTabs.label": "Main pane tabs",
+  "mainTabs.newTab": "New tab",
   "mainTabs.close": "Close",
   "mainTabs.closeTab": "Close {label}",
   "mainTabs.emptyTitle": "No tab open",

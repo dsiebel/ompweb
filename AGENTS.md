@@ -356,6 +356,10 @@ bunfig.toml           Bun dev-server bundling: tailwind plugin and the OMP_WEB_P
   (a file tab opened inside a session is also gone when that session is: its grant went with it),
   any other failure keeps it, and a corrupt blob degrades to fewer tabs. Restore keeps the stored
   tab order and active tab; tabs opened during the validation are appended after it.
+- The strip's "+" menu holds every way to open a tab (`NewTabItem[]`: new agent session, new
+  terminal). It sits right after the tab list, outside the scroller, so it stays visible when
+  tabs overflow, and renders even with no tabs open; a new kind of tab is one more item in
+  `AppShell`, not another strip button.
 - The right panel is navigation only (Explorer, Git changes, notifications, worktrees,
   connection); it no longer renders file contents or a diff preview, and `RightPanelView` has no
   `"file"` member. A row in `GitChangesPanel` opens (or switches) that file's `diff` tab on a

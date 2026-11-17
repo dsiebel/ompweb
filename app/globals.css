@@ -4427,6 +4427,32 @@ html[data-touch-targets="accessible"] .right-panel-toolbar {
 .tabbar-close {
   transition: background var(--dur-fast) var(--ease-out-warm), color var(--dur-fast) var(--ease-out-warm);
 }
+/* The strip's "+": right after the last tab, outside the scroller so it stays
+   visible when tabs overflow. */
+.main-tabs-new-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: var(--tab-height);
+  padding: 0;
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--border);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out-warm), color var(--dur-fast) var(--ease-out-warm);
+}
+.main-tabs-new-tab:hover,
+.main-tabs-new-tab[aria-expanded="true"] {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.main-tabs-new-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 
 @keyframes notice-shelf-in {
   from {

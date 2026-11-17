@@ -224,7 +224,13 @@ test("a terminal tab renders its pane, stays mounted when inactive, and unmounts
   assert.equal(screen.queryByTestId("terminal-term0001"), null);
 });
 
-test("the strip shows an always-visible actions slot", () => {
+const newTabItems = (calls) => [
+  { id: "session", label: "New session", onSelect: () => calls.push("session") },
+  { id: "terminal", label: "New terminal", onSelect: () => calls.push("terminal") },
+  { id: "blocked", label: "Blocked item", disabled: true, title: "Not available", onSelect: () => calls.push("blocked") },
+];
+
+test('the "+" opens the new-tab menu and stays outside the scrolling tab list', () => {
   render(React.createElement(MainTabs, {
     tabs: [tabs[0]],
     activeTabId: tabs[0].id,
@@ -232,8 +238,59 @@ test("the strip shows an always-visible actions slot", () => {
     onCloseTab: () => {},
     chat: React.createElement("div", null, "chat"),
     renderFile: () => null,
-    actions: React.createElement("button", { type: "button", "data-testid": "new-terminal" }, "term"),
+    newTabItems: newTabItems([]),
     empty: null,
   }));
-  assert.ok(screen.getByTestId("new-terminal"));
+  const plus = screen.getByRole("button", { name: "New tab" });
+  const list = screen.getByRole("tablist");
+  // Sibling, not a child: the tab list scrolls, the button does not.
+  assert.equal(plus.parentElement, list.parentElement);
+  assert.equal(list.contains(plus), false);
+
+  fireEvent.click(plus);
+  assert.equal(plus.getAttribute("aria-expanded"), "true");
+  assert.deepEqual(screen.getAllByRole("menuitem").map((item) => item.textContent), ["New session", "New terminal", "Blocked item"]);
+});
+
+test("choosing a new-tab item runs it and closes the menu; disabled items do not run", () => {
+  const calls = [];
+  render(React.createElement(MainTabs, {
+    tabs: [tabs[0]],
+    activeTabId: tabs[0].id,
+    onSelectTab: () => {},
+    onCloseTab: () => {},
+    chat: React.createElement("div", null, "chat"),
+    renderFile: () => null,
+    newTabItems: newTabItems(calls),
+    empty: null,
+  }));
+
+  fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "New terminal" }));
+  assert.deepEqual(calls, ["terminal"]);
+  assert.equal(screen.queryByRole("menuitem"), null);
+
+  fireEvent.click(screen.getByRole("button", { name: "New tab" }));
+  const blocked = screen.getByRole("menuitem", { name: "Blocked item" });
+  assert.equal(blocked.getAttribute("aria-disabled"), null);
+  assert.equal(blocked.disabled, true);
+  fireEvent.click(blocked);
+  assert.deepEqual(calls, ["terminal"]);
+});
+
+test("with no tabs the strip still offers the + menu", () => {
+  render(React.createElement(MainTabs, {
+    tabs: [],
+    activeTabId: null,
+    onSelectTab: () => {},
+    onCloseTab: () => {},
+    chat: React.createElement("div", { "data-testid": "chat" }, "chat"),
+    renderFile: () => null,
+    newTabItems: newTabItems([]),
+    empty: React.createElement("div", { "data-testid": "empty" }, "empty"),
+    showOnboarding: true,
+  }));
+  assert.ok(screen.getByRole("button", { name: "New tab" }));
+  assert.equal(screen.queryAllByRole("tab").length, 0);
+  assert.ok(screen.getByTestId("chat"));
 });

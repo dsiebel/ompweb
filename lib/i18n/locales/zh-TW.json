@@ -2048,6 +2048,7 @@
   "modelsConfig.disconnectAccountTitle": "中斷帳號連線？",
   "modelsConfig.disconnectAccountBody": "omp 將刪除 {label} 的已儲存憑證。此供應商的其他帳號仍會維持連線。",
   "mainTabs.label": "主窗格分頁",
+  "mainTabs.newTab": "新增分頁",
   "mainTabs.close": "關閉",
   "mainTabs.closeTab": "關閉 {label}",
   "mainTabs.emptyTitle": "沒有開啟的分頁",
