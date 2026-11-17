@@ -231,6 +231,7 @@ export class TerminalClient {
       case "exit":
         this.terminals.delete(message.id);
         this.events.onExit(message.id, message.code);
+        if (this.terminals.size === 0) this.shutdownSocket(1000);
         return;
       case "error":
         this.events.onError(message.id, message.code, message.message);

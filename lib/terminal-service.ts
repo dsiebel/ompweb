@@ -235,7 +235,14 @@ function emitOutput(session: TerminalSession, chunk: Uint8Array): void {
   if (session.done || chunk.length === 0) return;
   touchIdle(session);
   const socket = session.socket;
-  if (!socket || socketCongested(socket) || session.pending.length > 0) {
+  if (!socket) {
+    queueOutput(session, [chunk]);
+    return;
+  }
+  // Recover queued output as soon as the socket has room again, even when no
+  // drain callback arrives for it.
+  if (session.pending.length > 0) flush(session);
+  if (socketCongested(socket)) {
     queueOutput(session, [chunk]);
     return;
   }
