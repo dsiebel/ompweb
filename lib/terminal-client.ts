@@ -123,6 +123,12 @@ export class TerminalClient {
     this.terminals.delete(id);
   }
 
+  /** Give up on a shell that can never be used: drop it and close an idle socket. */
+  drop(id: string): void {
+    this.terminals.delete(id);
+    if (this.terminals.size === 0) this.shutdownSocket(1000);
+  }
+
   write(id: string, data: string | Uint8Array): void {
     if (!this.isOpen() || !this.terminals.has(id)) return;
     const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;

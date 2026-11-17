@@ -59,6 +59,20 @@ export interface TerminalErrorMessage {
 
 export type TerminalServerMessage = TerminalReadyMessage | TerminalExitMessage | TerminalErrorMessage;
 
+/** What a pane should do with a server error: replace the shell, or end input. */
+export type TerminalErrorAction = "recover" | "fatal";
+
+const RECOVERABLE_TERMINAL_ERRORS: ReadonlySet<string> = new Set([
+  "terminal_gone",
+  "terminal_in_use",
+  "terminal_exists",
+  "terminal_not_open",
+]);
+
+export function terminalErrorAction(code: string): TerminalErrorAction {
+  return RECOVERABLE_TERMINAL_ERRORS.has(code) ? "recover" : "fatal";
+}
+
 export type TerminalErrorCode =
   | "invalid_message"
   | "invalid_terminal_id"

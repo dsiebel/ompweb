@@ -7,7 +7,7 @@ import { ChevronDown, ClipboardPaste, Keyboard, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { useTheme } from "@/hooks/useTheme";
 import { TerminalClient, type TerminalClientStatus } from "@/lib/terminal-client";
-import { newTerminalId } from "@/lib/terminal-protocol";
+import { newTerminalId, terminalErrorAction } from "@/lib/terminal-protocol";
 import { asBracketedPaste } from "@/lib/terminal-input";
 import type { TerminalMainTab } from "./main-tabs";
 
@@ -49,12 +49,29 @@ function themeColors(): TerminalColors {
   };
 }
 
-function xtermTheme(colors: TerminalColors) {
+// xterm's built-in ANSI palette is tuned for dark backgrounds: white (7) all
+// but disappears on a light one. Both palettes are explicit so a theme switch
+// replaces them instead of merging leftovers.
+const DARK_ANSI = {
+  black: "#000000", red: "#cd0000", green: "#00cd00", yellow: "#cdcd00",
+  blue: "#0000ee", magenta: "#cd00cd", cyan: "#00cdcd", white: "#e5e5e5",
+  brightBlack: "#7f7f7f", brightRed: "#ff0000", brightGreen: "#00ff00", brightYellow: "#ffff00",
+  brightBlue: "#5c5cff", brightMagenta: "#ff00ff", brightCyan: "#00ffff", brightWhite: "#ffffff",
+};
+const LIGHT_ANSI = {
+  black: "#000000", red: "#cd3131", green: "#0a7d00", yellow: "#7a6b00",
+  blue: "#0451a5", magenta: "#bc05bc", cyan: "#0b6f86", white: "#555555",
+  brightBlack: "#666666", brightRed: "#cd3131", brightGreen: "#0f8c00", brightYellow: "#8a7a00",
+  brightBlue: "#0451a5", brightMagenta: "#bc05bc", brightCyan: "#0b6f86", brightWhite: "#777777",
+};
+
+function xtermTheme(colors: TerminalColors, isDark: boolean) {
   return {
     background: colors.background,
     foreground: colors.foreground,
     cursor: colors.cursor,
     selectionBackground: colors.selection,
+    ...(isDark ? DARK_ANSI : LIGHT_ANSI),
   };
 }
 
@@ -75,7 +92,7 @@ function ctrlSequence(data: string): string | null {
 export function TerminalPane({ tab, active, blocked = null, onTerminalIdChange }: Props) {
   const { t } = useI18n();
   // xterm paints its own canvas; follow theme switches at runtime.
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<TerminalClient | null>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -94,6 +111,9 @@ export function TerminalPane({ tab, active, blocked = null, onTerminalIdChange }
   const needsReplayRef = useRef(tab.resume === true);
   const onIdChangeRef = useRef(onTerminalIdChange);
   onIdChangeRef.current = onTerminalIdChange;
+  // A restored tab's first attach can race the old page's socket close: retry
+  // once before deciding the shell belongs to another window.
+  const attachRetriedRef = useRef(false);
   const [status, setStatus] = useState<TerminalClientStatus>("connecting");
   const [notice, setNotice] = useState<string | null>(null);
   const [exited, setExited] = useState(false);
@@ -113,6 +133,7 @@ export function TerminalPane({ tab, active, blocked = null, onTerminalIdChange }
     let disposed = false;
     let observer: ResizeObserver | null = null;
     let detachResize: (() => void) | null = null;
+    let attachRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
     void (async () => {
       const [{ Terminal }, { FitAddon }] = await Promise.all([
@@ -129,7 +150,7 @@ export function TerminalPane({ tab, active, blocked = null, onTerminalIdChange }
         fontFamily: colors.font,
         letterSpacing: 0,
         lineHeight: 1.1,
-        theme: xtermTheme(colors),
+        theme: xtermTheme(colors, isDark),
       });
       const fit = new FitAddon();
       term.loadAddon(fit);
@@ -181,11 +202,18 @@ export function TerminalPane({ tab, active, blocked = null, onTerminalIdChange }
           if (id && id !== activeIdRef.current) return;
           // A restored tab asks to reattach. A shell that ended, is owned by
           // another browser tab, or was recreated first by another page gets a
-          // fresh one in the same cwd — under a new id, so two pages restoring
-          // the same saved tab can never fight over one shell.
-          const recoverable = code === "terminal_gone" || code === "terminal_in_use"
-            || code === "terminal_exists" || code === "terminal_not_open";
-          if (id === activeIdRef.current && !restartedRef.current && recoverable) {
+          // fresh one in the same cwd — under a new id.
+          if (id === activeIdRef.current && terminalErrorAction(code) === "recover" && !restartedRef.current) {
+            // Reload race: the old page's socket may not have closed yet, so
+            // "in use" can be this very tab. One delayed attach decides it.
+            if (code === "terminal_in_use" && needsReplayRef.current && !attachRetriedRef.current) {
+              attachRetriedRef.current = true;
+              attachRetryTimer = setTimeout(() => {
+                if (disposed) return;
+                client.open(activeIdRef.current, tab.cwd, term.cols, term.rows, { attach: true, replay: true });
+              }, 500);
+              return;
+            }
             restartedRef.current = true;
             const nextId = newTerminalId();
             client.forget(id);
@@ -198,7 +226,7 @@ export function TerminalPane({ tab, active, blocked = null, onTerminalIdChange }
           }
           // Any other refusal (the cap, spawn/cwd errors) leaves this pane
           // without a shell: say why and stop sending keystrokes at it.
-          client.forget(id);
+          client.drop(id);
           setExited(true);
           setNotice(message);
           writeDim(message);
@@ -239,6 +267,7 @@ export function TerminalPane({ tab, active, blocked = null, onTerminalIdChange }
 
     return () => {
       disposed = true;
+      if (attachRetryTimer) clearTimeout(attachRetryTimer);
       observer?.disconnect();
       detachResize?.();
       clientRef.current?.dispose();
@@ -255,8 +284,8 @@ export function TerminalPane({ tab, active, blocked = null, onTerminalIdChange }
   // A theme switch changes the CSS tokens; the canvas needs the new colors too.
   useEffect(() => {
     const term = termRef.current;
-    if (term) term.options.theme = xtermTheme(themeColors());
-  }, [theme]);
+    if (term) term.options.theme = xtermTheme(themeColors(), isDark);
+  }, [theme, isDark]);
 
   // Coming back to a hidden pane re-fits it: its container had no meaningful
   // size while it was inactive, and the shell needs the new cols/rows.

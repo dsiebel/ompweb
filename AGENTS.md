@@ -382,7 +382,16 @@ bunfig.toml           Bun dev-server bundling: tailwind plugin and the OMP_WEB_P
   pane already has. Closing the tab, 30 min idle, or process exit ends it.
   A restored tab also asks for a replay (`replay: true` with `attach`): the server writes the
   shell's recent output (256 KiB ring, `terminalLimits.replayBytes`) into the fresh emulator, so
-  the prompt and screen are visible without pressing Enter; a same-page reconnect never replays.
+  the prompt and screen are visible without pressing Enter; the ring survives replays, so every
+  restore paints, while a same-page reconnect never replays. Its first attach retries once after
+  500 ms when the whole page just reloaded (`terminal_in_use` can be the previous page's socket
+  that has not closed yet).
+- Two windows restoring the same saved tab each get their own shell: a fallback always opens
+  under a fresh protocol id (the stored id is only an adoption hint) and the recovered id is
+  recorded on the tab. `maxTerminals` is per web session and shared by every window, so three
+  persisted tabs in two windows is six shells against a cap of four; the extra panes come up
+  refused with that reason, never as repeated input errors (`terminalErrorAction` in
+  `lib/terminal-protocol.ts`: recoverable codes get a new shell, the rest end input).
 - One WebSocket per pane at `/api/terminal/link` (never the browser link: its binary frames are
   uploads, and the link protocol is untouched). Text frames are JSON control messages
   (`open`/`resize`/`close`, `ready`/`exit`/`error`); binary frames are

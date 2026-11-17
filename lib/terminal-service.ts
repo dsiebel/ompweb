@@ -413,7 +413,10 @@ function attachTerminal(socket: TerminalSocket, id: string, replay: boolean): vo
   send(socket, { t: "ready", id, pid: session.pid, cols: session.cols, rows: session.rows, resumed: true });
   if (replay) {
     // A fresh emulator (restored tab): paint the recent screen instead of
-    // leaving it blank until the next keypress. Queued output is part of it.
+    // leaving it blank until the next keypress. Queued output is inside the
+    // ring, so dropping the queue here trades bytes older than `replayBytes`
+    // for a duplicate-free screen. The ring survives, so every later restore
+    // repaints too.
     unbuffer(session);
     for (const chunk of session.replay) {
       try {
@@ -422,7 +425,6 @@ function attachTerminal(socket: TerminalSocket, id: string, replay: boolean): vo
         break;
       }
     }
-    clearReplay(session);
   } else {
     flush(session);
   }
