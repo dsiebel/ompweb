@@ -5,6 +5,7 @@ import type { Terminal } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
 import { ChevronDown, ClipboardPaste, Keyboard, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
+import { useTheme } from "@/hooks/useTheme";
 import { TerminalClient, type TerminalClientStatus } from "@/lib/terminal-client";
 import { newTerminalId } from "@/lib/terminal-protocol";
 import { asBracketedPaste } from "@/lib/terminal-input";
@@ -16,6 +17,8 @@ interface Props {
   active: boolean;
   /** Why this pane cannot run (SSE transport, unsupported host), or null. */
   blocked?: string | null;
+  /** A fresh shell replaced the saved one: persist its id so a reload reattaches it. */
+  onTerminalIdChange?: (terminalId: string) => void;
 }
 
 /** Coarse pointers (phones, tablets) have no Esc/Tab/arrow keys on the soft keyboard. */
@@ -24,7 +27,15 @@ function coarsePointer(): boolean {
   return window.matchMedia("(pointer: coarse)").matches;
 }
 
-function themeColors(): { background: string; foreground: string; cursor: string; selection: string; font: string } {
+interface TerminalColors {
+  background: string;
+  foreground: string;
+  cursor: string;
+  selection: string;
+  font: string;
+}
+
+function themeColors(): TerminalColors {
   const styles = getComputedStyle(document.documentElement);
   const read = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback;
   return {
@@ -35,6 +46,15 @@ function themeColors(): { background: string; foreground: string; cursor: string
     cursor: read("--accent", "#f59e0b"),
     selection: read("--bg-selected", "#44403c"),
     font: read("--font-mono", "ui-monospace, SFMono-Regular, Menlo, monospace"),
+  };
+}
+
+function xtermTheme(colors: TerminalColors) {
+  return {
+    background: colors.background,
+    foreground: colors.foreground,
+    cursor: colors.cursor,
+    selectionBackground: colors.selection,
   };
 }
 
@@ -52,8 +72,10 @@ function ctrlSequence(data: string): string | null {
  * exists (hidden panes stay mounted so scroll and running programs survive a
  * tab switch); unmounting closes the shell.
  */
-export function TerminalPane({ tab, active, blocked = null }: Props) {
+export function TerminalPane({ tab, active, blocked = null, onTerminalIdChange }: Props) {
   const { t } = useI18n();
+  // xterm paints its own canvas; follow theme switches at runtime.
+  const { theme } = useTheme();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<TerminalClient | null>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -64,7 +86,14 @@ export function TerminalPane({ tab, active, blocked = null }: Props) {
   // The shell this pane is actually attached to: a restored or collided id can
   // be replaced once (attached elsewhere, or its grace expired).
   const activeIdRef = useRef(tab.terminalId);
+  // The mount opens this id; a recovery moves `activeIdRef` without remounting,
+  // so the effect must not depend on the (now mutable) `tab.terminalId`.
+  const mountTerminalIdRef = useRef(tab.terminalId);
   const restartedRef = useRef(false);
+  // A restored tab starts with an empty emulator and asks for the recent output.
+  const needsReplayRef = useRef(tab.resume === true);
+  const onIdChangeRef = useRef(onTerminalIdChange);
+  onIdChangeRef.current = onTerminalIdChange;
   const [status, setStatus] = useState<TerminalClientStatus>("connecting");
   const [notice, setNotice] = useState<string | null>(null);
   const [exited, setExited] = useState(false);
@@ -100,12 +129,7 @@ export function TerminalPane({ tab, active, blocked = null }: Props) {
         fontFamily: colors.font,
         letterSpacing: 0,
         lineHeight: 1.1,
-        theme: {
-          background: colors.background,
-          foreground: colors.foreground,
-          cursor: colors.cursor,
-          selectionBackground: colors.selection,
-        },
+        theme: xtermTheme(colors),
       });
       const fit = new FitAddon();
       term.loadAddon(fit);
@@ -140,7 +164,10 @@ export function TerminalPane({ tab, active, blocked = null }: Props) {
           restartedRef.current = false;
           setNotice(null);
           setExited(false);
-          if (resumed) writeDim(t("terminal.reconnected"));
+          // A replay paints the screen above this line; only a same-page
+          // reconnect (history already on screen) gets the note.
+          if (resumed && !needsReplayRef.current) writeDim(t("terminal.reconnected"));
+          needsReplayRef.current = false;
           // A new terminal (or a restored one) is ready to take typing.
           if (activeRef.current) term.focus();
         },
@@ -152,30 +179,36 @@ export function TerminalPane({ tab, active, blocked = null }: Props) {
         onError: (id, code, message) => {
           if (disposed) return;
           if (id && id !== activeIdRef.current) return;
-          // A restored tab asks to reattach; a shell that ended meanwhile or is
-          // owned by another browser tab gets a fresh one in the same cwd.
-          if (id === activeIdRef.current && !restartedRef.current
-            && (code === "terminal_gone" || code === "terminal_in_use")) {
+          // A restored tab asks to reattach. A shell that ended, is owned by
+          // another browser tab, or was recreated first by another page gets a
+          // fresh one in the same cwd — under a new id, so two pages restoring
+          // the same saved tab can never fight over one shell.
+          const recoverable = code === "terminal_gone" || code === "terminal_in_use"
+            || code === "terminal_exists" || code === "terminal_not_open";
+          if (id === activeIdRef.current && !restartedRef.current && recoverable) {
             restartedRef.current = true;
-            const nextId = code === "terminal_in_use" ? newTerminalId() : id;
-            if (nextId !== id) client.forget(id);
+            const nextId = newTerminalId();
+            client.forget(id);
             activeIdRef.current = nextId;
+            onIdChangeRef.current?.(nextId);
+            needsReplayRef.current = false;
             client.open(nextId, tab.cwd, term.cols, term.rows, { fresh: true });
-            writeDim(t(code === "terminal_in_use" ? "terminal.inUse" : "terminal.restarted"));
+            writeDim(t(code === "terminal_gone" ? "terminal.restarted" : "terminal.inUse"));
             return;
           }
-          if (code === "disconnected" || code === "terminal_gone") {
-            setExited(true);
-            setNotice(message);
-            writeDim(message);
-            return;
-          }
+          // Any other refusal (the cap, spawn/cwd errors) leaves this pane
+          // without a shell: say why and stop sending keystrokes at it.
+          client.forget(id);
+          setExited(true);
           setNotice(message);
           writeDim(message);
         },
       });
       clientRef.current = client;
-      client.open(tab.terminalId, tab.cwd, term.cols, term.rows, { attach: tab.resume === true });
+      client.open(mountTerminalIdRef.current, tab.cwd, term.cols, term.rows, {
+        attach: needsReplayRef.current,
+        replay: needsReplayRef.current,
+      });
       if (activeRef.current) requestAnimationFrame(() => term.focus());
       term.onData((data) => {
         if (exitedRef.current) return;
@@ -189,7 +222,7 @@ export function TerminalPane({ tab, active, blocked = null }: Props) {
       });
 
       const fitNow = () => {
-        if (disposed || !activeRef.current) return;
+        if (disposed || exitedRef.current || !activeRef.current) return;
         try {
           fit.fit();
         } catch {
@@ -214,9 +247,16 @@ export function TerminalPane({ tab, active, blocked = null }: Props) {
       termRef.current = null;
       fitRef.current = null;
     };
-    // tab.id/terminalId never change for a mounted pane; cwd is fixed at open.
+    // The shell id is captured at mount (a recovery moves `activeIdRef`); cwd is
+    // fixed at open. A terminalId update must not dispose and relaunch the pane.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocked, tab.terminalId, tab.cwd]);
+  }, [blocked, tab.cwd]);
+
+  // A theme switch changes the CSS tokens; the canvas needs the new colors too.
+  useEffect(() => {
+    const term = termRef.current;
+    if (term) term.options.theme = xtermTheme(themeColors());
+  }, [theme]);
 
   // Coming back to a hidden pane re-fits it: its container had no meaningful
   // size while it was inactive, and the shell needs the new cols/rows.
@@ -235,12 +275,15 @@ export function TerminalPane({ tab, active, blocked = null }: Props) {
       term.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [active, blocked, tab.terminalId]);
+  }, [active, blocked]);
 
   const send = useCallback((data: string) => {
-    clientRef.current?.write(tab.terminalId, data);
+    // The same id and exit guard as xterm's own input: the key row and paste
+    // must follow a recovered shell's new id and never feed a dead pane.
+    if (exitedRef.current) return;
+    clientRef.current?.write(activeIdRef.current, data);
     termRef.current?.focus();
-  }, [tab.terminalId]);
+  }, []);
 
   const paste = useCallback(async () => {
     try {

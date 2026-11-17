@@ -377,7 +377,12 @@ bunfig.toml           Bun dev-server bundling: tailwind plugin and the OMP_WEB_P
   serialized and restored like the other tabs. A restored tab asks the server to reattach its
   shell (`resume: true` → the first `open` sends `attach`); the PTY is kept through a 2 min
   reconnect grace, and past it (or if another browser tab still owns the shell) the pane starts a
-  fresh shell in the same cwd and says so. Closing the tab, 30 min idle, or process exit ends it.
+  fresh shell in the same cwd under a new protocol id, records that id on the tab and says so, so
+  two pages restoring one saved tab never fight over a shell and a reload adopts the shell this
+  pane already has. Closing the tab, 30 min idle, or process exit ends it.
+  A restored tab also asks for a replay (`replay: true` with `attach`): the server writes the
+  shell's recent output (256 KiB ring, `terminalLimits.replayBytes`) into the fresh emulator, so
+  the prompt and screen are visible without pressing Enter; a same-page reconnect never replays.
 - One WebSocket per pane at `/api/terminal/link` (never the browser link: its binary frames are
   uploads, and the link protocol is untouched). Text frames are JSON control messages
   (`open`/`resize`/`close`, `ready`/`exit`/`error`); binary frames are
@@ -396,7 +401,9 @@ bunfig.toml           Bun dev-server bundling: tailwind plugin and the OMP_WEB_P
   attached to another page, which then opens a fresh id. The pane focuses the emulator when a
   new shell is ready, re-fits on activation and container resize, writes a dim line on
   exit/error/restart, and shows a phone key row (Esc/Tab/sticky Ctrl/arrows/paste) on coarse
-  pointers. It paints xterm on `--bg` (near black or near white per theme), not the panel tone.
+  pointers. It paints xterm on `--bg` (near black or near white per theme), not the panel tone,
+  and repaints the canvas when the theme changes at runtime (`useTheme`); its text inset matches
+  the header's directory label.
 - Terminals require the `ws` browser transport: `/api/terminal/link` answers 409
   `terminal_requires_ws` when the setting is `sse`; the strip's "+" menu item and the sidebar
   button then show that reason as their disabled tooltip, and a mounted pane renders the

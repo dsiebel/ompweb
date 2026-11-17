@@ -35,6 +35,8 @@ export const terminalLimits = {
   idleMs: 30 * 60_000,
   /** Output queued per shell while its socket is congested or gone; past it the shell ends. */
   pendingBytes: 4 * 1024 * 1024,
+  /** Recent output kept so a restored tab (fresh emulator) can replay its prompt and screen. */
+  replayBytes: 256 * 1024,
   /** Output queued across every shell of this server process. */
   totalPendingBytes: 64 * 1024 * 1024,
   /** Above this much unsent socket data, output waits for `drain` instead of growing the socket buffer. */
@@ -80,6 +82,9 @@ interface TerminalSession {
   /** Output not yet written to a socket (congested or detached), in arrival order. */
   pending: Uint8Array[];
   pendingBytes: number;
+  /** Recent output, including what was already sent, for a restored tab's replay. */
+  replay: Uint8Array[];
+  replayBytes: number;
   graceTimer: NodeJS.Timeout | undefined;
   idleTimer: NodeJS.Timeout | undefined;
   /** Ended (exit, close, kill); late output and exit notifications are dropped. */
@@ -127,11 +132,26 @@ function errorMessage(id: string, code: TerminalErrorCode, message: string): Ter
   return { t: "error", id, code, message };
 }
 
+function appendReplay(session: TerminalSession, chunk: Uint8Array): void {
+  session.replay.push(chunk);
+  session.replayBytes += chunk.length;
+  while (session.replayBytes > terminalLimits.replayBytes && session.replay.length > 1) {
+    const dropped = session.replay.shift();
+    if (!dropped) break;
+    session.replayBytes -= dropped.length;
+  }
+}
+
 function unbuffer(session: TerminalSession): void {
   if (session.pendingBytes === 0) return;
   registry().pendingBytes -= session.pendingBytes;
   session.pending = [];
   session.pendingBytes = 0;
+}
+
+function clearReplay(session: TerminalSession): void {
+  session.replay = [];
+  session.replayBytes = 0;
 }
 
 function forget(session: TerminalSession): void {
@@ -140,6 +160,7 @@ function forget(session: TerminalSession): void {
   session.graceTimer = undefined;
   session.idleTimer = undefined;
   unbuffer(session);
+  clearReplay(session);
   const sessions = registry().byOwner.get(session.owner);
   sessions?.delete(session.id);
   if (sessions && sessions.size === 0) registry().byOwner.delete(session.owner);
@@ -234,6 +255,7 @@ function queueOutput(session: TerminalSession, chunks: Uint8Array[]): void {
 function emitOutput(session: TerminalSession, chunk: Uint8Array): void {
   if (session.done || chunk.length === 0) return;
   touchIdle(session);
+  appendReplay(session, chunk);
   const socket = session.socket;
   if (!socket) {
     queueOutput(session, [chunk]);
@@ -357,6 +379,8 @@ async function spawnTerminal(
     socket,
     pending: [],
     pendingBytes: 0,
+    replay: [],
+    replayBytes: 0,
     graceTimer: undefined,
     idleTimer: undefined,
     done: false,
@@ -371,7 +395,7 @@ async function spawnTerminal(
   });
 }
 
-function attachTerminal(socket: TerminalSocket, id: string): void {
+function attachTerminal(socket: TerminalSocket, id: string, replay: boolean): void {
   const session = registry().byOwner.get(socket.data.owner)?.get(id);
   if (!session || session.done) {
     send(socket, errorMessage(id, "terminal_gone", "The terminal ended while the connection was down."));
@@ -387,7 +411,21 @@ function attachTerminal(socket: TerminalSocket, id: string): void {
   session.graceTimer = undefined;
   session.socket = socket;
   send(socket, { t: "ready", id, pid: session.pid, cols: session.cols, rows: session.rows, resumed: true });
-  flush(session);
+  if (replay) {
+    // A fresh emulator (restored tab): paint the recent screen instead of
+    // leaving it blank until the next keypress. Queued output is part of it.
+    unbuffer(session);
+    for (const chunk of session.replay) {
+      try {
+        socket.send(encodeTerminalFrame(id, chunk));
+      } catch {
+        break;
+      }
+    }
+    clearReplay(session);
+  } else {
+    flush(session);
+  }
   touchIdle(session);
 }
 
@@ -473,7 +511,7 @@ export const terminalLink = {
           send(ws, errorMessage(message.id, "terminal_exists", "That terminal is already open."));
           return;
         }
-        attachTerminal(ws, message.id);
+        attachTerminal(ws, message.id, message.replay === true);
         return;
       }
       if (message.attach) {

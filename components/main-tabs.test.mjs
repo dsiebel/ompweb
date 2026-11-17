@@ -195,19 +195,23 @@ test("terminals persist and restore as a tab that asks to reattach", () => {
   assert.equal(restored.activeTabId, terminalTabId("term0001"));
 });
 
-test("a corrupt or mismatched terminal tab is dropped on restore", () => {
+test("a corrupt terminal tab is dropped; a stable tab id with a newer shell id is kept", () => {
   const restored = restoreMainTabs({
     tabs: [
       { kind: "terminal", id: terminalTabId("bad id"), terminalId: "bad id", hostId: "local", cwd: "/w", title: "w" },
-      { kind: "terminal", id: "terminal:wrong", terminalId: "term0002", hostId: "local", cwd: "/w", title: "w" },
+      // The pane's tab id stays fixed while `terminalId` follows a recovery.
+      { kind: "terminal", id: "terminal:stabled1", terminalId: "term0002", hostId: "local", cwd: "/w", title: "w" },
       { kind: "terminal", id: terminalTabId("term0003"), terminalId: "term0003", hostId: "local", cwd: "", title: "w" },
       { kind: "terminal", id: terminalTabId("term0004"), terminalId: "term0004", hostId: "local", cwd: "/w" },
     ],
-    activeTabId: terminalTabId("term0002"),
+    activeTabId: "terminal:stabled1",
   });
-  assert.deepEqual(restored.tabs.map((tab) => tab.terminalId), ["term0004"]);
-  assert.equal(restored.tabs[0].title, "/w");
-  assert.notEqual(restored.activeTabId, terminalTabId("term0002"));
+  assert.deepEqual(restored.tabs.map((tab) => [tab.id, tab.terminalId]), [
+    ["terminal:stabled1", "term0002"],
+    [terminalTabId("term0004"), "term0004"],
+  ]);
+  assert.equal(restored.tabs[1].title, "/w");
+  assert.equal(restored.activeTabId, "terminal:stabled1");
 });
 
 test("closing file tabs keeps terminals open", () => {

@@ -47,6 +47,8 @@ interface TerminalEntry {
   sent: boolean;
   /** The next open must attach even though nothing was sent yet (a restored tab). */
   attachFirst: boolean;
+  /** The next attach must also replay the shell's recent output (a fresh emulator). */
+  replayNext: boolean;
 }
 
 function socketUrl(): string {
@@ -86,7 +88,7 @@ export class TerminalClient {
    * replace (`fresh`, for a shell that is gone or owned by another tab) one
    * shell.
    */
-  open(id: string, cwd: string, cols: number, rows: number, options: { attach?: boolean; fresh?: boolean } = {}): void {
+  open(id: string, cwd: string, cols: number, rows: number, options: { attach?: boolean; fresh?: boolean; replay?: boolean } = {}): void {
     if (this.disposed) return;
     const existing = this.terminals.get(id);
     if (existing) {
@@ -96,16 +98,24 @@ export class TerminalClient {
       if (options.fresh) existing.sent = false;
       if (options.attach === true) existing.attachFirst = true;
       if (options.fresh) existing.attachFirst = false;
+      if (options.replay === true) existing.replayNext = true;
+      if (options.fresh) existing.replayNext = false;
     } else {
-      this.terminals.set(id, { cwd, cols, rows, sent: false, attachFirst: options.attach === true });
+      this.terminals.set(id, {
+        cwd, cols, rows, sent: false,
+        attachFirst: options.attach === true,
+        replayNext: options.replay === true,
+      });
     }
     this.dial();
     const entry = this.terminals.get(id);
     if (!entry || !this.isOpen()) return;
     const attach = options.fresh ? false : (options.attach ?? (entry.sent || entry.attachFirst));
-    this.send({ t: "open", id, cwd: entry.cwd, cols: entry.cols, rows: entry.rows, attach });
+    const replay = attach && (options.replay === true || entry.replayNext);
+    this.send({ t: "open", id, cwd: entry.cwd, cols: entry.cols, rows: entry.rows, attach, ...(replay ? { replay: true } : {}) });
     entry.sent = true;
     entry.attachFirst = false;
+    entry.replayNext = false;
   }
 
   /** Stop tracking a shell without closing it (it belongs to another tab). */
@@ -114,7 +124,7 @@ export class TerminalClient {
   }
 
   write(id: string, data: string | Uint8Array): void {
-    if (!this.isOpen()) return;
+    if (!this.isOpen() || !this.terminals.has(id)) return;
     const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
     if (bytes.length === 0) return;
     this.socket?.send(encodeTerminalFrame(id, bytes));
@@ -184,9 +194,14 @@ export class TerminalClient {
       this.downSince = null;
       // New shells are created, shells this client already opened are reattached.
       for (const [id, entry] of this.terminals) {
-        this.send({ t: "open", id, cwd: entry.cwd, cols: entry.cols, rows: entry.rows, attach: entry.sent || entry.attachFirst });
+        const attach = entry.sent || entry.attachFirst;
+        this.send({
+          t: "open", id, cwd: entry.cwd, cols: entry.cols, rows: entry.rows, attach,
+          ...(attach && entry.replayNext ? { replay: true } : {}),
+        });
         entry.sent = true;
         entry.attachFirst = false;
+        entry.replayNext = false;
       }
       this.setStatus("open");
     };

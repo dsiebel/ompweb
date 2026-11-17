@@ -1984,6 +1984,20 @@ export function AppShell({ appName }: { appName: string }) {
     return { cwd: activeCwd, hostId: activeHostId ?? LOCAL_HOST_ID };
   }, [activeMainTab, selectedSession, activeCwd, activeHostId]);
 
+  // A pane that had to replace its shell reports the new protocol id so the
+  // saved tab reattaches that shell next time instead of leaking it.
+  const handleTerminalIdChange = useCallback((tabId: string, terminalId: string) => {
+    setMainTabs((prev) => {
+      let changed = false;
+      const tabs = prev.tabs.map((tab) => {
+        if (tab.kind !== "terminal" || tab.id !== tabId || tab.terminalId === terminalId) return tab;
+        changed = true;
+        return { ...tab, terminalId };
+      });
+      return changed ? { tabs, activeTabId: prev.activeTabId } : prev;
+    });
+  }, []);
+
   const handleNewTerminal = useCallback((cwd: string | null, hostId?: string | null) => {
     if (terminalTransport === "sse") { toast.error(t("terminal.needsWebSocket")); return; }
     const targetHost = hostId ?? LOCAL_HOST_ID;
@@ -3285,6 +3299,7 @@ export function AppShell({ appName }: { appName: string }) {
                 tab={tab}
                 active={active}
                 blocked={terminalTransport === "sse" ? t("terminal.needsWebSocket") : null}
+                onTerminalIdChange={(terminalId) => handleTerminalIdChange(tab.id, terminalId)}
               />
             )}
           />

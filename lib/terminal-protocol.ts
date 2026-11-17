@@ -85,6 +85,8 @@ export interface TerminalOpenMessage {
   rows: number;
   /** Reattach a shell kept through the reconnect grace; never spawn a new one. */
   attach?: boolean;
+  /** With `attach`: replay the shell's recent output into a fresh emulator (a restored tab). */
+  replay?: boolean;
 }
 
 export interface TerminalResizeMessage {
@@ -146,7 +148,11 @@ export function parseTerminalClientMessage(raw: string): TerminalParseResult {
       }
       const size = normalizeTerminalSize(value.cols, value.rows);
       if (!size) return invalid("invalid_size", "The terminal size is out of range", id);
-      return { ok: true, message: { t: "open", id, cwd: value.cwd, ...size, attach: value.attach === true } };
+      const replay = value.replay === true;
+      return {
+        ok: true,
+        message: { t: "open", id, cwd: value.cwd, ...size, attach: value.attach === true, ...(replay ? { replay: true } : {}) },
+      };
     }
     case "resize": {
       const size = normalizeTerminalSize(value.cols, value.rows);

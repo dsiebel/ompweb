@@ -201,7 +201,9 @@ function parseTab(raw: unknown): MainTab | null {
   }
   if (raw.kind === "terminal") {
     if (!isValidTerminalId(raw.terminalId)) return null;
-    if (typeof raw.id !== "string" || raw.id !== terminalTabId(raw.terminalId)) return null;
+    // The tab id is the pane's stable identity; `terminalId` follows the shell
+    // when a pane had to start a fresh one, so it may not match the tab id.
+    if (typeof raw.id !== "string" || !raw.id.startsWith("terminal:")) return null;
     if (typeof raw.hostId !== "string" || raw.hostId === "") return null;
     if (typeof raw.cwd !== "string" || raw.cwd === "") return null;
     return {

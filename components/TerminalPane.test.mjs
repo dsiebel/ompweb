@@ -4,6 +4,8 @@ import test, { afterEach } from "node:test";
 import React from "react";
 const { cleanup, render, screen } = await import("@testing-library/react/pure.js");
 
+window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+
 const { TerminalPane } = await import("./TerminalPane.tsx");
 
 afterEach(cleanup);
