@@ -154,14 +154,12 @@ export function TerminalPane({ tab, active, blocked = null }: Props) {
       client.open(tab.terminalId, tab.cwd, term.cols, term.rows);
       term.onData((data) => {
         if (exitedRef.current) return;
-        const ctrl = stickyCtrlRef.current ? ctrlSequence(data) : null;
-        if (ctrl) {
+        if (stickyCtrlRef.current) {
           stickyCtrlRef.current = false;
           setStickyCtrl(false);
-          client.write(tab.terminalId, ctrl);
+          client.write(tab.terminalId, ctrlSequence(data) ?? data);
           return;
         }
-        if (stickyCtrlRef.current) return;
         client.write(tab.terminalId, data);
       });
 

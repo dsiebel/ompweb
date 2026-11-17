@@ -126,6 +126,7 @@ app/api/
   agent/[id]/route.ts             GET state | POST any channel command
   events/route.ts                 GET multiplexed SSE | POST subscribe/unsubscribe channels
   events/link/route.ts            GET WebSocket upgrade: the browser link (lib/browser-link.ts), bound to the request's web session; gated like every API route, 426 without an upgrade
+  terminal/link/route.ts          GET WebSocket upgrade for device-local terminal shells (lib/terminal-service.ts); 409 `terminal_requires_ws` while the browser transport is SSE, else 426 without an upgrade
   transport-metrics/route.ts      GET { now } (the SSE clock probe) | POST { samples } → <agent dir>/omp-web/transport-metrics.jsonl
   hosts/route.ts                  GET hosts (this machine first) | POST { label } → token once + login command | PATCH { id, label?, allowAgentStart?, shareCredentials? } (`local`: label only, empty resets to "This machine"; `shareCredentials` on `local` is 400) | DELETE ?id= revoke (registry first, then close the link); 503 if hosts.json is unreadable
   hosts/link/route.ts             GET WebSocket upgrade (the `ompweb host` daemon; bearer checked before the upgrade, skipped by the `proxy.ts` gate) | POST 426 for pre-WebSocket daemons
@@ -236,6 +237,9 @@ lib/
   session-search-matches.ts  shared types/constants of the sidebar's per-session search hits
   session-match-listing.ts   server: lists a session's search hits counted per rendered text node (remark parse)
   session-resume.ts    running-session list for auto-resume after a restart
+  terminal-protocol.ts  terminal socket wire contract: message types, size bounds, `[idLength][id][payload]` binary frames (client + server)
+  terminal-client.ts   browser: one socket per terminal pane, redial inside the grace, reattach by id, close on dispose
+  terminal-service.ts  server: one Bun PTY per shell — cwd allow-list, per-owner cap, queued output with byte caps, idle/shutdown kill
   web-auth.ts          password-hash check + session cookie signing
   web-auth-secret.ts   per-installation session-signing key (~/.omp/agent/omp-web/web-auth-secret.json)
   web-password-hash.ts typed view of bin/omp-web-password-hash.js (the scrypt hash format)
@@ -281,6 +285,7 @@ components/
   FileViewer.tsx      file content in a main-pane tab (source/preview/diff)
   MainTabs.tsx        main-pane tab strip and active-tab body (chat + file tabs)
   main-tabs.ts        pure main-pane tab reducer: open/close/activate/restore/persist
+  TerminalPane.tsx    one terminal tab: xterm + fit, socket lifecycle, exit line, phone key row
   GhostMirror.tsx     textarea overlay painting ghost-text word completion
   TabBar.tsx          right-panel pinned-tab bar (navigation only; file tabs are optional and unused)
   WorktreesPanel.tsx  file-panel Worktrees tab: list/switch/create/remove the active repo's worktrees
@@ -362,6 +367,31 @@ bunfig.toml           Bun dev-server bundling: tailwind plugin and the OMP_WEB_P
   "recently completed" moment) or it has an unread notification; the flag stays on the open tab
   until it is activated again (`clearTabAttention`: mark that conversation's notifications read
   and drop the finished marker). The strip only renders; the state lives in `AppShell`.
+
+### Terminal tabs (`lib/terminal-service.ts`, `lib/terminal-client.ts`, `components/TerminalPane.tsx`)
+- A terminal is a **device-local, ephemeral** shell: `TerminalMainTab` is never deduped, never
+  serialized (`serializeMainTabs` drops it) and never restored (`parseTab` returns null for it).
+  A reload loses the tab; the server keeps the PTY through a 30 s reconnect grace and then kills it.
+- One WebSocket per pane at `/api/terminal/link` (never the browser link: its binary frames are
+  uploads, and the link protocol is untouched). Text frames are JSON control messages
+  (`open`/`resize`/`close`, `ready`/`exit`/`error`); binary frames are
+  `[idLength][id][payload]` keystrokes and PTY output, so a `yes` stream pays no base64 tax.
+- `terminal-service.ts` owns the Bun PTYs (`Bun.spawn(..., { terminal: { cols, rows, data } })`,
+  verified on the pinned Bun: `terminal.write`/`resize`/`close`, `stty size` follows resize). It
+  caps shells per web session (`owner` from `requestOwner`), validates the cwd against the
+  workspace allow-list minus omp's config/agent roots, queues output per shell and across the
+  process while the socket is congested (Bun's PTY has no pause; overflow kills that shell with a
+  clear error), and kills on close, 30 min idle, and process exit. Windows is refused
+  (`terminal_unsupported`) until ConPTY is verified.
+- Children start from `createChildProcessEnvironment`, so `OMP_WEB_PASSWORD_HASH`, the trusted
+  header secret, STT keys and `PORT`/`NODE_ENV` never reach a shell. `TERM=xterm-256color`.
+- `TerminalClient` redials inside the grace and reattaches by id (`attach: true`); the server
+  never spawns a replacement for an attach. The pane re-fits on activation and container resize,
+  writes a dim line on exit/error, and shows a phone key row (Esc/Tab/sticky Ctrl/arrows/paste)
+  on coarse pointers.
+- Terminals require the `ws` browser transport: `/api/terminal/link` answers 409
+  `terminal_requires_ws` when the setting is `sse`, `AppShell` disables the entry points and the
+  pane renders the explanation instead of a dead screen.
 
 ### Adding an API route
 1. Create `app/api/<path>/route.ts` exporting `GET`/`POST`/`PUT`/`PATCH`/`DELETE` handlers (plain `Request` → `Response`; dynamic segments `[id]`, catch-all `[...path]`).

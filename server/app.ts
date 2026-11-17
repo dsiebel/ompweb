@@ -167,7 +167,7 @@ export function startServer(options: { port: number; hostname: string; dev: bool
       open: (ws: ServerSocket) => {
         if (isBrowserSocket(ws)) browserLink.open(ws);
         else if (isMaintenanceSocket(ws)) maintenanceSocket.open(ws);
-        else if (isTerminalSocket(ws)) terminalLink.open(ws);
+        else if (isTerminalSocket(ws)) terminalLink.open();
       },
       message: (ws: ServerSocket, data: string | Uint8Array) => {
         if (isBrowserSocket(ws)) browserLink.message(ws, data);
