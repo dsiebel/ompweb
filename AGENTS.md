@@ -283,7 +283,7 @@ components/
   SkillsConfig.tsx    modal for loaded/search/installable skills
   FileExplorer.tsx    file tree inside sidebar
   FileViewer.tsx      file content in a main-pane tab (source/preview/diff)
-  MainTabs.tsx        main-pane tab strip and active-tab body (chat + file tabs)
+  MainTabs.tsx        main-pane tab strip, "+" new-tab menu (`NewTabItem[]`) and active-tab body (chat + file + terminal tabs)
   main-tabs.ts        pure main-pane tab reducer: open/close/activate/restore/persist
   TerminalPane.tsx    one terminal tab: xterm + fit, socket lifecycle, exit line, phone key row
   GhostMirror.tsx     textarea overlay painting ghost-text word completion
@@ -394,8 +394,9 @@ bunfig.toml           Bun dev-server bundling: tailwind plugin and the OMP_WEB_P
   writes a dim line on exit/error, and shows a phone key row (Esc/Tab/sticky Ctrl/arrows/paste)
   on coarse pointers.
 - Terminals require the `ws` browser transport: `/api/terminal/link` answers 409
-  `terminal_requires_ws` when the setting is `sse`, `AppShell` disables the entry points and the
-  pane renders the explanation instead of a dead screen.
+  `terminal_requires_ws` when the setting is `sse`; the strip's "+" menu item and the sidebar
+  button then show that reason as their disabled tooltip, and a mounted pane renders the
+  explanation instead of a dead screen.
 
 ### Adding an API route
 1. Create `app/api/<path>/route.ts` exporting `GET`/`POST`/`PUT`/`PATCH`/`DELETE` handlers (plain `Request` → `Response`; dynamic segments `[id]`, catch-all `[...path]`).

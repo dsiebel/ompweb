@@ -67,7 +67,8 @@ import { foldedHostProjectKey, hostProjectKey, LOCAL_HOST_ID, remoteHostId, proj
 import { isClusterTarget } from "@/lib/hosts/cluster";
 import { useHostRows } from "@/hooks/useHostRows";
 import { LocalDaemonBanner } from "./LocalDaemonBanner";
-import { hostName } from "./host-status";
+import { hostName, hostStatusText } from "./host-status";
+import { isLinkUp } from "@/lib/hosts/host";
 import { clearDraft } from "@/lib/draft-store";
 import { useNotifications } from "@/hooks/useNotifications";
 import { useSessionActivity } from "@/hooks/useSessionActivity";
@@ -1970,9 +1971,10 @@ export function AppShell({ appName }: { appName: string }) {
     return tab.title || t("appShell.newSession");
   }, [selectedSession, t]);
 
-  // "New terminal here": the active tab's workspace, on this machine only (a
-  // terminal is a device-local shell, never a host-daemon or remote operation).
-  const newTerminalTarget = useMemo(() => {
+  // Workspace of the active tab: every "+" item (and the sidebar's terminal
+  // shortcut) opens there, so a menu action never starts somewhere the user is
+  // not looking. A terminal is device-local, so only this machine's paths run.
+  const newTabTarget = useMemo(() => {
     const tab = activeMainTab;
     if (tab?.kind === "file") return { cwd: tab.sourceCwd ?? parentDirectory(tab.path), hostId: tab.hostId };
     if (tab?.kind === "terminal") return { cwd: tab.cwd, hostId: tab.hostId };
@@ -1998,18 +2000,40 @@ export function AppShell({ appName }: { appName: string }) {
     if (isMobile) setSidebarOpen(false);
   }, [terminalTransport, isCompactOverlay, isMobile, t, setRightPanelOpen, setSidebarOpen]);
 
+  // Why a host cannot start a session now (null when it can), as the sidebar's
+  // New Session button reports it.
+  const hostUnavailableReason = useCallback((hostId: string): string | null => {
+    const row = hosts?.find((host) => host.id === hostId);
+    if (!row || isLinkUp(row.status)) return null;
+    return t("hosts.unavailableReason", { host: hostName(t, row), status: hostStatusText(t, row) });
+  }, [hosts, t]);
+
   const newTerminalBlocked = terminalTransport === "sse";
+  // The active chat tab's pool project: creating a session beside it must go
+  // through the same pooled placement the sidebar uses, not the member's cwd.
+  const activePoolForTarget = activeMainTab?.kind === "chat" && selectedSession?.poolId
+    && activePoolProject && selectedSession.poolId === activePoolProject.poolId
+    ? activePoolProject
+    : undefined;
 
   // The strip's "+": one menu for every way to open a new tab. Adding a kind of
   // tab means adding an item here; `MainTabs` only renders the list.
   const handleNewTabSession = useCallback(() => {
-    handleNewSession(randomUUID(), activePoolProject ? null : activeCwd, activeHostId, activePoolProject ?? undefined);
-  }, [handleNewSession, activeCwd, activeHostId, activePoolProject]);
+    handleNewSession(
+      randomUUID(),
+      activePoolForTarget ? null : newTabTarget.cwd,
+      newTabTarget.hostId,
+      activePoolForTarget,
+    );
+  }, [handleNewSession, newTabTarget, activePoolForTarget]);
+  const sessionTargetBlocked = !newTabTarget.cwd && !activePoolForTarget
+    ? t("sessionSidebar.selectProjectFirst")
+    : hostUnavailableReason(newTabTarget.hostId ?? LOCAL_HOST_ID);
   const terminalTargetBlocked = newTerminalBlocked
     ? t("terminal.needsWebSocket")
-    : !newTerminalTarget.cwd
+    : !newTabTarget.cwd
       ? t("terminal.selectWorkspace")
-      : (newTerminalTarget.hostId ?? LOCAL_HOST_ID) !== LOCAL_HOST_ID
+      : (newTabTarget.hostId ?? LOCAL_HOST_ID) !== LOCAL_HOST_ID
         ? t("terminal.localOnly")
         : null;
   const newTabItems: NewTabItem[] = [
@@ -2018,14 +2042,14 @@ export function AppShell({ appName }: { appName: string }) {
       label: t("appShell.newSession"),
       icon: <MessageSquareText size={14} strokeWidth={1.9} aria-hidden="true" />,
       onSelect: handleNewTabSession,
-      disabled: !activeCwd && !activePoolProject,
-      title: !activeCwd && !activePoolProject ? t("sessionSidebar.selectProjectFirst") : t("appShell.newSession"),
+      disabled: Boolean(sessionTargetBlocked),
+      title: sessionTargetBlocked ?? t("appShell.newSession"),
     },
     {
       id: "terminal",
       label: t("appShell.newTerminal"),
       icon: <SquareTerminal size={14} strokeWidth={1.9} aria-hidden="true" />,
-      onSelect: () => handleNewTerminal(newTerminalTarget.cwd, newTerminalTarget.hostId),
+      onSelect: () => handleNewTerminal(newTabTarget.cwd, newTabTarget.hostId),
       disabled: Boolean(terminalTargetBlocked),
       title: terminalTargetBlocked ?? t("appShell.newTerminal"),
     },
