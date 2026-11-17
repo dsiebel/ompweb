@@ -2319,6 +2319,7 @@ export function AppShell({ appName }: { appName: string }) {
       onSelectSession={handleSelectSession}
       onNewSession={handleNewSession}
       onNewTerminal={handleNewTerminal}
+      newTerminalBlockedReason={terminalTransport === "sse" ? t("terminal.needsWebSocket") : null}
       initialSessionId={initialSessionId}
       initialSessionHostId={initialNavigation.hostId}
       skipInitialProjectSelection={initialNavigation.requestedCwd !== null}

@@ -76,6 +76,8 @@ interface Props {
   onNewSession?: (sessionId: string, cwd: string | null, hostId?: string, project?: ManagedProject) => void;
   /** Open a device-local shell in the selected workspace (this machine only). */
   onNewTerminal?: (cwd: string, hostId: string) => void;
+  /** Why a terminal cannot open now (e.g. the SSE browser transport), or null. */
+  newTerminalBlockedReason?: string | null;
   initialSessionId?: string | null;
   initialSessionHostId?: string;
   skipInitialProjectSelection?: boolean;
@@ -145,7 +147,7 @@ function loadCollapsedHosts(): Set<string> {
   }
 }
 
-export const SessionSidebar = memo(function SessionSidebar({ selectedSessionId, optimisticSession, onSelectSession, onNewSession, onNewTerminal, initialSessionId, initialSessionHostId, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, selectedHostId: selectedHostIdProp, selectedLogicalProjectKey, onCwdChange, onWorkspaceOptionsChange, onWorktreeContextChange, addProjectOpen, addProjectHostId = LOCAL_HOST_ID, setAddProjectOpen, usageVisible = true, onOpenSettings, onOpenArchive, navigation, updateAvailable, settingsOpen = false, onClose, onSearchQueryChange, onOpenSearchMatch }: Props) {
+export const SessionSidebar = memo(function SessionSidebar({ selectedSessionId, optimisticSession, onSelectSession, onNewSession, onNewTerminal, newTerminalBlockedReason = null, initialSessionId, initialSessionHostId, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, selectedHostId: selectedHostIdProp, selectedLogicalProjectKey, onCwdChange, onWorkspaceOptionsChange, onWorktreeContextChange, addProjectOpen, addProjectHostId = LOCAL_HOST_ID, setAddProjectOpen, usageVisible = true, onOpenSettings, onOpenArchive, navigation, updateAvailable, settingsOpen = false, onClose, onSearchQueryChange, onOpenSearchMatch }: Props) {
 
 
   const { t } = useI18n();
@@ -1379,7 +1381,7 @@ export const SessionSidebar = memo(function SessionSidebar({ selectedSessionId, 
   const newSessionBlockedReason = selectedPoolProject ? null : hostUnavailableReason(selectedHostId);
   const newSessionEnabled = Boolean(selectedCwd || selectedPoolProject) && newSessionBlockedReason === null;
   // A terminal is a shell on the web server's machine, so only a local workspace can open one.
-  const terminalEnabled = Boolean(selectedCwd) && !selectedPoolProject && selectedHostId === LOCAL_HOST_ID && Boolean(onNewTerminal);
+  const terminalEnabled = Boolean(selectedCwd) && !selectedPoolProject && selectedHostId === LOCAL_HOST_ID && Boolean(onNewTerminal) && !newTerminalBlockedReason;
 
   const [importing, setImporting] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -1636,7 +1638,7 @@ export const SessionSidebar = memo(function SessionSidebar({ selectedSessionId, 
           onClick={() => { if (selectedCwd) onNewTerminal?.(selectedCwd, selectedHostId); }}
           disabled={!terminalEnabled}
           aria-disabled={terminalEnabled ? undefined : true}
-          title={terminalEnabled ? t("sessionSidebar.newTerminalHere", { cwd: selectedCwd ?? "" }) : t("terminal.localOnly")}
+          title={terminalEnabled ? t("sessionSidebar.newTerminalHere", { cwd: selectedCwd ?? "" }) : newTerminalBlockedReason ?? t("terminal.localOnly")}
           aria-label={t("appShell.newTerminal")}
           style={{
             width: 38,
