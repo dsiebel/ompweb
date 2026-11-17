@@ -31,7 +31,7 @@ import { requestOwner } from "./web-auth";
 /** Mutable so tests can shorten or tighten the limits. */
 export const terminalLimits = {
   maxTerminals: TERMINAL_LIMITS.maxTerminals as number,
-  graceMs: 30_000,
+  graceMs: 120_000,
   idleMs: 30 * 60_000,
   /** Output queued per shell while its socket is congested or gone; past it the shell ends. */
   pendingBytes: 4 * 1024 * 1024,
@@ -375,6 +375,12 @@ function attachTerminal(socket: TerminalSocket, id: string): void {
   const session = registry().byOwner.get(socket.data.owner)?.get(id);
   if (!session || session.done) {
     send(socket, errorMessage(id, "terminal_gone", "The terminal ended while the connection was down."));
+    return;
+  }
+  // A shell has one live owner. Another page (same browser session, another
+  // tab) may not adopt a shell that is still attached: it starts its own.
+  if (session.socket && session.socket !== socket) {
+    send(socket, errorMessage(id, "terminal_in_use", "That terminal is open in another tab."));
     return;
   }
   clearTimeout(session.graceTimer);

@@ -2,11 +2,12 @@
  * Pure state model for the main pane's tab workspace.
  *
  * A tab is a chat (one per session id), a file viewer (one per host + path) or
- * a terminal (one per shell, never deduped and never restored). Everything here
- * is side-effect free so it can be tested without React; `AppShell` holds the
- * state and `MainTabs` renders it. Every switch over `kind` stays exhaustive.
+ * a terminal (one per shell, never deduped). Everything here is side-effect
+ * free so it can be tested without React; `AppShell` holds the state and
+ * `MainTabs` renders it. Every switch over `kind` stays exhaustive.
  */
 
+import { isValidTerminalId } from "@/lib/terminal-protocol";
 import { isRecord } from "@/lib/type-guards";
 
 export type MainTabMode = "source" | "preview" | "diff";
@@ -37,8 +38,9 @@ export interface FileMainTab {
 }
 
 /**
- * A device-local shell (handoff B). Ephemeral by decision: the PTY dies with
- * the tab or the page, so this tab kind is never persisted or restored.
+ * A device-local shell (handoff B). The tab survives a reload; the shell does
+ * only through the server's reconnect grace, so a restored tab asks to
+ * reattach and falls back to a fresh shell in the same cwd.
  */
 export interface TerminalMainTab {
   kind: "terminal";
@@ -49,6 +51,8 @@ export interface TerminalMainTab {
   hostId: string;
   cwd: string;
   title: string;
+  /** Set on restore: the pane asks to reattach the saved shell first. */
+  resume?: boolean;
 }
 
 export type MainTab = ChatMainTab | FileMainTab | TerminalMainTab;
@@ -195,8 +199,22 @@ function parseTab(raw: unknown): MainTab | null {
       mode: raw.mode as MainTabMode,
     };
   }
-  // A terminal never survives a reload: its PTY dies with the page, so a
-  // persisted one is dropped rather than resurrected as a dead pane.
+  if (raw.kind === "terminal") {
+    if (!isValidTerminalId(raw.terminalId)) return null;
+    if (typeof raw.id !== "string" || raw.id !== terminalTabId(raw.terminalId)) return null;
+    if (typeof raw.hostId !== "string" || raw.hostId === "") return null;
+    if (typeof raw.cwd !== "string" || raw.cwd === "") return null;
+    return {
+      kind: "terminal",
+      id: raw.id,
+      terminalId: raw.terminalId,
+      hostId: raw.hostId,
+      cwd: raw.cwd,
+      title: typeof raw.title === "string" && raw.title ? raw.title : raw.cwd,
+      // A restored tab first asks the server to reattach the saved shell.
+      resume: true,
+    };
+  }
   return null;
 }
 
@@ -233,12 +251,12 @@ export function restoreMainTabs(raw: unknown, options: RestoreOptions = {}): Mai
   return { tabs, activeTabId };
 }
 
-/** The persisted shape; the transient new-session tab and every terminal are left out. */
+/** The persisted shape; only the transient new-session composer is left out. */
 export function serializeMainTabs(state: MainTabsState): string {
-  const tabs = state.tabs.filter((tab) => {
-    if (tab.kind === "terminal") return false;
-    return tab.kind !== "chat" || tab.sessionId !== "";
-  });
+  const tabs = state.tabs
+    .filter((tab) => tab.kind !== "chat" || tab.sessionId !== "")
+    // `resume` describes one restore, not the saved tab.
+    .map((tab) => (tab.kind === "terminal" ? { ...tab, resume: undefined } : tab));
   return JSON.stringify({
     tabs,
     // Never point the restored active tab at a tab that was not persisted.

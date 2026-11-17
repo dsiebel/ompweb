@@ -6,6 +6,7 @@ import type { FitAddon } from "@xterm/addon-fit";
 import { ChevronDown, ClipboardPaste, Keyboard, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { TerminalClient, type TerminalClientStatus } from "@/lib/terminal-client";
+import { newTerminalId } from "@/lib/terminal-protocol";
 import { asBracketedPaste } from "@/lib/terminal-input";
 import type { TerminalMainTab } from "./main-tabs";
 
@@ -27,8 +28,9 @@ function themeColors(): { background: string; foreground: string; cursor: string
   const styles = getComputedStyle(document.documentElement);
   const read = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback;
   return {
-    // xterm paints on a canvas, so CSS variables must be resolved here.
-    background: read("--bg-panel", "#1c1917"),
+    // xterm paints on a canvas, so CSS variables must be resolved here. `--bg`
+    // is the chat/file-viewer canvas: near black or near white per theme.
+    background: read("--bg", "#000000"),
     foreground: read("--text", "#e7e5e4"),
     cursor: read("--accent", "#f59e0b"),
     selection: read("--bg-selected", "#44403c"),
@@ -59,6 +61,10 @@ export function TerminalPane({ tab, active, blocked = null }: Props) {
   const stickyCtrlRef = useRef(false);
   const activeRef = useRef(active);
   activeRef.current = active;
+  // The shell this pane is actually attached to: a restored or collided id can
+  // be replaced once (attached elsewhere, or its grace expired).
+  const activeIdRef = useRef(tab.terminalId);
+  const restartedRef = useRef(false);
   const [status, setStatus] = useState<TerminalClientStatus>("connecting");
   const [notice, setNotice] = useState<string | null>(null);
   const [exited, setExited] = useState(false);
@@ -90,9 +96,10 @@ export function TerminalPane({ tab, active, blocked = null }: Props) {
         convertEol: false,
         cursorBlink: true,
         scrollback: 5000,
-        fontSize: 12.5,
+        fontSize: 13,
         fontFamily: colors.font,
-        lineHeight: 1.2,
+        letterSpacing: 0,
+        lineHeight: 1.1,
         theme: {
           background: colors.background,
           foreground: colors.foreground,
@@ -124,22 +131,39 @@ export function TerminalPane({ tab, active, blocked = null }: Props) {
         onStatus: (next) => {
           if (!disposed) setStatus(next);
         },
-        onOutput: (_id, data) => {
+        onOutput: (id, data) => {
+          if (id !== activeIdRef.current) return;
           term.write(data);
         },
         onReady: (_id, _pid, resumed) => {
           if (disposed) return;
+          restartedRef.current = false;
           setNotice(null);
           setExited(false);
           if (resumed) writeDim(t("terminal.reconnected"));
+          // A new terminal (or a restored one) is ready to take typing.
+          if (activeRef.current) term.focus();
         },
-        onExit: (_id, code) => {
-          if (disposed) return;
+        onExit: (id, code) => {
+          if (disposed || id !== activeIdRef.current) return;
           setExited(true);
           writeDim(code === 0 ? t("terminal.exited") : t("terminal.exitedCode", { code }));
         },
-        onError: (_id, code, message) => {
+        onError: (id, code, message) => {
           if (disposed) return;
+          if (id && id !== activeIdRef.current) return;
+          // A restored tab asks to reattach; a shell that ended meanwhile or is
+          // owned by another browser tab gets a fresh one in the same cwd.
+          if (id === activeIdRef.current && !restartedRef.current
+            && (code === "terminal_gone" || code === "terminal_in_use")) {
+            restartedRef.current = true;
+            const nextId = code === "terminal_in_use" ? newTerminalId() : id;
+            if (nextId !== id) client.forget(id);
+            activeIdRef.current = nextId;
+            client.open(nextId, tab.cwd, term.cols, term.rows, { fresh: true });
+            writeDim(t(code === "terminal_in_use" ? "terminal.inUse" : "terminal.restarted"));
+            return;
+          }
           if (code === "disconnected" || code === "terminal_gone") {
             setExited(true);
             setNotice(message);
@@ -151,16 +175,17 @@ export function TerminalPane({ tab, active, blocked = null }: Props) {
         },
       });
       clientRef.current = client;
-      client.open(tab.terminalId, tab.cwd, term.cols, term.rows);
+      client.open(tab.terminalId, tab.cwd, term.cols, term.rows, { attach: tab.resume === true });
+      if (activeRef.current) requestAnimationFrame(() => term.focus());
       term.onData((data) => {
         if (exitedRef.current) return;
         if (stickyCtrlRef.current) {
           stickyCtrlRef.current = false;
           setStickyCtrl(false);
-          client.write(tab.terminalId, ctrlSequence(data) ?? data);
+          client.write(activeIdRef.current, ctrlSequence(data) ?? data);
           return;
         }
-        client.write(tab.terminalId, data);
+        client.write(activeIdRef.current, data);
       });
 
       const fitNow = () => {
@@ -170,7 +195,7 @@ export function TerminalPane({ tab, active, blocked = null }: Props) {
         } catch {
           return;
         }
-        if (term.cols >= 2 && term.rows >= 1) client.resize(tab.terminalId, term.cols, term.rows);
+        if (term.cols >= 2 && term.rows >= 1) client.resize(activeIdRef.current, term.cols, term.rows);
       };
       observer = new ResizeObserver(() => fitNow());
       observer.observe(container);
@@ -206,7 +231,7 @@ export function TerminalPane({ tab, active, blocked = null }: Props) {
       } catch {
         return;
       }
-      if (term.cols >= 2 && term.rows >= 1) clientRef.current?.resize(tab.terminalId, term.cols, term.rows);
+      if (term.cols >= 2 && term.rows >= 1) clientRef.current?.resize(activeIdRef.current, term.cols, term.rows);
       term.focus();
     });
     return () => cancelAnimationFrame(frame);

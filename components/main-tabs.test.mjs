@@ -173,7 +173,7 @@ test("terminal tabs are never deduped and close like any tab", () => {
   assert.equal(state.activeTabId, terminalTabId("term0001"));
 });
 
-test("terminals are never persisted or restored", () => {
+test("terminals persist and restore as a tab that asks to reattach", () => {
   let state = openTerminalTab(openFileTab(openChatTab(EMPTY_MAIN_TABS, chat("a")), file("/w/one.ts")), {
     terminalId: "term0001",
     hostId: "local",
@@ -182,19 +182,32 @@ test("terminals are never persisted or restored", () => {
   });
   state = activateTab(state, terminalTabId("term0001"));
   const stored = JSON.parse(serializeMainTabs(state));
-  assert.deepEqual(stored.tabs.map((tab) => tab.kind), ["chat", "file"]);
-  assert.equal(stored.activeTabId, null);
+  assert.deepEqual(stored.tabs.map((tab) => tab.kind), ["chat", "file", "terminal"]);
+  assert.equal(stored.activeTabId, terminalTabId("term0001"));
+  // `resume` belongs to a restore, not to what is saved.
+  assert.equal("resume" in stored.tabs[2], false);
 
-  // Even a hand-written blob that names a terminal is dropped on restore.
+  const restored = restoreMainTabs(stored);
+  assert.deepEqual(restored.tabs.map((tab) => tab.kind), ["chat", "file", "terminal"]);
+  assert.equal(restored.tabs[2].terminalId, "term0001");
+  assert.equal(restored.tabs[2].cwd, "/w");
+  assert.equal(restored.tabs[2].resume, true);
+  assert.equal(restored.activeTabId, terminalTabId("term0001"));
+});
+
+test("a corrupt or mismatched terminal tab is dropped on restore", () => {
   const restored = restoreMainTabs({
     tabs: [
-      ...stored.tabs,
-      { kind: "terminal", id: terminalTabId("term0001"), terminalId: "term0001", hostId: "local", cwd: "/w", title: "w" },
+      { kind: "terminal", id: terminalTabId("bad id"), terminalId: "bad id", hostId: "local", cwd: "/w", title: "w" },
+      { kind: "terminal", id: "terminal:wrong", terminalId: "term0002", hostId: "local", cwd: "/w", title: "w" },
+      { kind: "terminal", id: terminalTabId("term0003"), terminalId: "term0003", hostId: "local", cwd: "", title: "w" },
+      { kind: "terminal", id: terminalTabId("term0004"), terminalId: "term0004", hostId: "local", cwd: "/w" },
     ],
-    activeTabId: terminalTabId("term0001"),
+    activeTabId: terminalTabId("term0002"),
   });
-  assert.deepEqual(restored.tabs.map((tab) => tab.kind), ["chat", "file"]);
-  assert.notEqual(restored.activeTabId, terminalTabId("term0001"));
+  assert.deepEqual(restored.tabs.map((tab) => tab.terminalId), ["term0004"]);
+  assert.equal(restored.tabs[0].title, "/w");
+  assert.notEqual(restored.activeTabId, terminalTabId("term0002"));
 });
 
 test("closing file tabs keeps terminals open", () => {

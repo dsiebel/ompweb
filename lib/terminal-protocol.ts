@@ -69,6 +69,7 @@ export type TerminalErrorCode =
   | "too_many_terminals"
   | "terminal_exists"
   | "terminal_gone"
+  | "terminal_in_use"
   | "terminal_not_open"
   | "terminal_unsupported"
   | "spawn_failed"

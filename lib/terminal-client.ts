@@ -44,6 +44,8 @@ interface TerminalEntry {
   rows: number;
   /** At least one open message went out; a redial must attach, never create. */
   sent: boolean;
+  /** The next open must attach even though nothing was sent yet (a restored tab). */
+  attachFirst: boolean;
 }
 
 function socketUrl(): string {
@@ -78,22 +80,36 @@ export class TerminalClient {
     this.reconnectDelay = this.reconnectStartMs;
   }
 
-  /** Create (first call) or reattach (after a reconnect) one shell. */
-  open(id: string, cwd: string, cols: number, rows: number): void {
+  /**
+   * Create (first call), reattach (after a reconnect or a restored tab) or
+   * replace (`fresh`, for a shell that is gone or owned by another tab) one
+   * shell.
+   */
+  open(id: string, cwd: string, cols: number, rows: number, options: { attach?: boolean; fresh?: boolean } = {}): void {
     if (this.disposed) return;
     const existing = this.terminals.get(id);
     if (existing) {
       existing.cwd = cwd;
       existing.cols = cols;
       existing.rows = rows;
+      if (options.fresh) existing.sent = false;
+      if (options.attach === true) existing.attachFirst = true;
+      if (options.fresh) existing.attachFirst = false;
     } else {
-      this.terminals.set(id, { cwd, cols, rows, sent: false });
+      this.terminals.set(id, { cwd, cols, rows, sent: false, attachFirst: options.attach === true });
     }
     this.dial();
     const entry = this.terminals.get(id);
     if (!entry || !this.isOpen()) return;
-    this.send({ t: "open", id, cwd: entry.cwd, cols: entry.cols, rows: entry.rows, attach: entry.sent });
+    const attach = options.fresh ? false : (options.attach ?? (entry.sent || entry.attachFirst));
+    this.send({ t: "open", id, cwd: entry.cwd, cols: entry.cols, rows: entry.rows, attach });
     entry.sent = true;
+    entry.attachFirst = false;
+  }
+
+  /** Stop tracking a shell without closing it (it belongs to another tab). */
+  forget(id: string): void {
+    this.terminals.delete(id);
   }
 
   write(id: string, data: string | Uint8Array): void {
@@ -167,8 +183,9 @@ export class TerminalClient {
       this.downSince = null;
       // New shells are created, shells this client already opened are reattached.
       for (const [id, entry] of this.terminals) {
-        this.send({ t: "open", id, cwd: entry.cwd, cols: entry.cols, rows: entry.rows, attach: entry.sent });
+        this.send({ t: "open", id, cwd: entry.cwd, cols: entry.cols, rows: entry.rows, attach: entry.sent || entry.attachFirst });
         entry.sent = true;
+        entry.attachFirst = false;
       }
       this.setStatus("open");
     };

@@ -2063,6 +2063,8 @@
   "terminal.reconnected": "Reconnected to the shell",
   "terminal.exited": "Process exited",
   "terminal.exitedCode": "Process exited ({code})",
+  "terminal.restarted": "Previous shell ended; started a new one.",
+  "terminal.inUse": "This shell is open in another tab; started a new one.",
   "terminal.needsWebSocket": "Terminals need the WebSocket browser connection. Switch it in Settings → Interface & Behavior → Browser connection.",
   "terminal.localOnly": "Terminals run on this machine only.",
   "terminal.selectWorkspace": "Select a workspace on this machine first.",

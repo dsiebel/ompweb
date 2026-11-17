@@ -2023,6 +2023,8 @@
   "terminal.reconnected": "已重新连接到 Shell",
   "terminal.exited": "进程已退出",
   "terminal.exitedCode": "进程已退出（{code}）",
+  "terminal.restarted": "上一个 Shell 已结束，已启动新的 Shell。",
+  "terminal.inUse": "该 Shell 已在另一个标签页中打开，已启动新的 Shell。",
   "terminal.needsWebSocket": "终端需要 WebSocket 浏览器连接。请在设置 → 界面与行为 → 浏览器连接中切换。",
   "terminal.localOnly": "终端只能在本机运行。",
   "terminal.selectWorkspace": "请先选择本机上的工作区。",

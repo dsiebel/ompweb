@@ -2023,6 +2023,8 @@
   "terminal.reconnected": "シェルに再接続しました",
   "terminal.exited": "プロセスが終了しました",
   "terminal.exitedCode": "プロセスが終了しました（{code}）",
+  "terminal.restarted": "前のシェルは終了しました。新しいシェルを起動しました。",
+  "terminal.inUse": "このシェルは別のタブで使用中です。新しいシェルを起動しました。",
   "terminal.needsWebSocket": "ターミナルには WebSocket のブラウザー接続が必要です。設定 → インターフェースと動作 → ブラウザー接続で切り替えてください。",
   "terminal.localOnly": "ターミナルはこのマシンでのみ実行できます。",
   "terminal.selectWorkspace": "先にこのマシンのワークスペースを選択してください。",

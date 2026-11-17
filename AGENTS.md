@@ -373,9 +373,11 @@ bunfig.toml           Bun dev-server bundling: tailwind plugin and the OMP_WEB_P
   and drop the finished marker). The strip only renders; the state lives in `AppShell`.
 
 ### Terminal tabs (`lib/terminal-service.ts`, `lib/terminal-client.ts`, `components/TerminalPane.tsx`)
-- A terminal is a **device-local, ephemeral** shell: `TerminalMainTab` is never deduped, never
-  serialized (`serializeMainTabs` drops it) and never restored (`parseTab` returns null for it).
-  A reload loses the tab; the server keeps the PTY through a 30 s reconnect grace and then kills it.
+- A terminal is a **device-local** shell: `TerminalMainTab` is never deduped, but it is
+  serialized and restored like the other tabs. A restored tab asks the server to reattach its
+  shell (`resume: true` → the first `open` sends `attach`); the PTY is kept through a 2 min
+  reconnect grace, and past it (or if another browser tab still owns the shell) the pane starts a
+  fresh shell in the same cwd and says so. Closing the tab, 30 min idle, or process exit ends it.
 - One WebSocket per pane at `/api/terminal/link` (never the browser link: its binary frames are
   uploads, and the link protocol is untouched). Text frames are JSON control messages
   (`open`/`resize`/`close`, `ready`/`exit`/`error`); binary frames are
@@ -390,9 +392,11 @@ bunfig.toml           Bun dev-server bundling: tailwind plugin and the OMP_WEB_P
 - Children start from `createChildProcessEnvironment`, so `OMP_WEB_PASSWORD_HASH`, the trusted
   header secret, STT keys and `PORT`/`NODE_ENV` never reach a shell. `TERM=xterm-256color`.
 - `TerminalClient` redials inside the grace and reattaches by id (`attach: true`); the server
-  never spawns a replacement for an attach. The pane re-fits on activation and container resize,
-  writes a dim line on exit/error, and shows a phone key row (Esc/Tab/sticky Ctrl/arrows/paste)
-  on coarse pointers.
+  never spawns a replacement for an attach and refuses (`terminal_in_use`) to steal a shell still
+  attached to another page, which then opens a fresh id. The pane focuses the emulator when a
+  new shell is ready, re-fits on activation and container resize, writes a dim line on
+  exit/error/restart, and shows a phone key row (Esc/Tab/sticky Ctrl/arrows/paste) on coarse
+  pointers. It paints xterm on `--bg` (near black or near white per theme), not the panel tone.
 - Terminals require the `ws` browser transport: `/api/terminal/link` answers 409
   `terminal_requires_ws` when the setting is `sse`; the strip's "+" menu item and the sidebar
   button then show that reason as their disabled tooltip, and a mounted pane renders the

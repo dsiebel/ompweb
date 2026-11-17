@@ -5197,13 +5197,13 @@ html[data-touch-targets="accessible"] :is(.extension-choice, .extension-field) {
 /* Main-pane terminals (components/TerminalPane.tsx). xterm paints into
    .terminal-screen; everything else is the strip above it and the optional
    extra-key row for soft keyboards. */
-.terminal-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg-panel); }
+.terminal-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); }
 .terminal-header { display: flex; align-items: center; gap: 8px; flex-shrink: 0; height: 24px; padding: 0 8px; border-bottom: 1px solid var(--border); font-size: 11px; color: var(--text-muted); }
 .terminal-cwd { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); direction: rtl; text-align: left; }
 .terminal-state { flex-shrink: 0; color: var(--text-dim); }
 .terminal-icon-button { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; background: none; border: none; border-radius: var(--radius-control); color: var(--text-dim); cursor: pointer; }
 .terminal-icon-button:hover { background: var(--bg-hover); color: var(--text); }
-.terminal-screen { flex: 1; min-height: 0; padding: 4px 6px; overflow: hidden; background: var(--bg-panel); }
+.terminal-screen { flex: 1; min-height: 0; padding: 4px 2px; overflow: hidden; background: var(--bg); }
 .terminal-screen .xterm { height: 100%; }
 .terminal-screen .xterm-viewport { background-color: transparent !important; }
 .terminal-keys { display: flex; align-items: center; gap: 3px; flex-shrink: 0; padding: 4px 6px; overflow-x: auto; border-top: 1px solid var(--border); background: var(--bg); }

@@ -2063,6 +2063,8 @@
   "terminal.reconnected": "已重新連線到終端機",
   "terminal.exited": "行程已結束",
   "terminal.exitedCode": "行程已結束（{code}）",
+  "terminal.restarted": "上一個 Shell 已結束，已啟動新的 Shell。",
+  "terminal.inUse": "此 Shell 已在另一個分頁中開啟，已啟動新的 Shell。",
   "terminal.needsWebSocket": "終端機需要 WebSocket 瀏覽器連線。請在設定 → 介面與行為 → 瀏覽器連線中切換。",
   "terminal.localOnly": "終端機只能在此電腦上執行。",
   "terminal.selectWorkspace": "請先在此電腦上選擇工作區。",
