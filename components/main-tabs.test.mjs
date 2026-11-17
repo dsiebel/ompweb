@@ -10,9 +10,11 @@ const {
   fileTabId,
   openChatTab,
   openFileTab,
+  openTerminalTab,
   restoreMainTabs,
   serializeMainTabs,
   setTabMode,
+  terminalTabId,
   moveChatTab,
 } = await import("./main-tabs.ts");
 
@@ -159,4 +161,49 @@ test("corrupt or stale blobs degrade to fewer tabs, never throw", () => {
   assert.deepEqual(restored.tabs.map((tab) => tab.id), [fileTabId("local", "/w/y")]);
   assert.equal(restored.tabs[0].mode, "diff");
   assert.equal(restored.activeTabId, fileTabId("local", "/w/y"));
+});
+
+test("terminal tabs are never deduped and close like any tab", () => {
+  let state = openTerminalTab(EMPTY_MAIN_TABS, { terminalId: "term0001", hostId: "local", cwd: "/w", title: "w" });
+  state = openTerminalTab(state, { terminalId: "term0002", hostId: "local", cwd: "/w", title: "w" });
+  assert.deepEqual(state.tabs.map((tab) => tab.id), [terminalTabId("term0001"), terminalTabId("term0002")]);
+  assert.equal(state.activeTabId, terminalTabId("term0002"));
+  state = closeTab(state, terminalTabId("term0002"));
+  assert.deepEqual(state.tabs.map((tab) => tab.id), [terminalTabId("term0001")]);
+  assert.equal(state.activeTabId, terminalTabId("term0001"));
+});
+
+test("terminals are never persisted or restored", () => {
+  let state = openTerminalTab(openFileTab(openChatTab(EMPTY_MAIN_TABS, chat("a")), file("/w/one.ts")), {
+    terminalId: "term0001",
+    hostId: "local",
+    cwd: "/w",
+    title: "w",
+  });
+  state = activateTab(state, terminalTabId("term0001"));
+  const stored = JSON.parse(serializeMainTabs(state));
+  assert.deepEqual(stored.tabs.map((tab) => tab.kind), ["chat", "file"]);
+  assert.equal(stored.activeTabId, null);
+
+  // Even a hand-written blob that names a terminal is dropped on restore.
+  const restored = restoreMainTabs({
+    tabs: [
+      ...stored.tabs,
+      { kind: "terminal", id: terminalTabId("term0001"), terminalId: "term0001", hostId: "local", cwd: "/w", title: "w" },
+    ],
+    activeTabId: terminalTabId("term0001"),
+  });
+  assert.deepEqual(restored.tabs.map((tab) => tab.kind), ["chat", "file"]);
+  assert.notEqual(restored.activeTabId, terminalTabId("term0001"));
+});
+
+test("closing file tabs keeps terminals open", () => {
+  let state = openFileTab(openTerminalTab(EMPTY_MAIN_TABS, {
+    terminalId: "term0001",
+    hostId: "local",
+    cwd: "/w",
+    title: "w",
+  }), file("/w/one.ts"));
+  state = closeFileTabs(state);
+  assert.deepEqual(state.tabs.map((tab) => tab.kind), ["terminal"]);
 });

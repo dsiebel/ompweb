@@ -19,6 +19,7 @@ import { ConfirmDialog } from "./ui/field";
 import { ThemedSelect } from "./ui/primitives";
 import { ChatWindow } from "./ChatWindow";
 import { MainTabs } from "./MainTabs";
+import { TerminalPane } from "./TerminalPane";
 import { FileViewer } from "./FileViewer";
 import {
   EMPTY_MAIN_TABS,
@@ -30,6 +31,7 @@ import {
   moveChatTab,
   openChatTab,
   openFileTab,
+  openTerminalTab,
   restoreMainTabs,
   serializeMainTabs,
   setTabMode,
@@ -39,6 +41,7 @@ import {
   type MainTabMode,
   type MainTabsState,
 } from "./main-tabs";
+import { newTerminalId } from "@/lib/terminal-protocol";
 import { type FileExplorerHandle } from "./FileExplorer";
 import type { RightPanelView } from "./RightPanel";
 import { useConnectionDiagnosticsEnabled } from "@/lib/connection-diagnostics-prefs";
@@ -151,6 +154,12 @@ type AutoNameStatus =
   | { kind: "success" }
   | { kind: "error"; message: string };
 type TimerHandle = NodeJS.Timeout;
+
+/** `/a/b/c.ts` → `/a/b`; a bare name stays itself. */
+function parentDirectory(filePath: string): string {
+  const index = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));
+  return index > 0 ? filePath.slice(0, index) : filePath;
+}
 
 export function AppShell({ appName }: { appName: string }) {
   const router = useRouter();
@@ -1121,6 +1130,27 @@ export function AppShell({ appName }: { appName: string }) {
   // Read by handlers that must not act before the stored tabs are back.
   const mainTabsRestoredRef = useRef(mainTabsRestored);
   mainTabsRestoredRef.current = mainTabsRestored;
+  // Terminals need the WebSocket browser transport (an SSE stream cannot carry
+  // keystrokes or raw PTY bytes). Unknown attempts the socket and lets it fail.
+  const [terminalTransport, setTerminalTransport] = useState<"unknown" | "ws" | "sse">("unknown");
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/web-settings")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((settings: unknown) => {
+        if (cancelled) return;
+        const transport = settings && typeof settings === "object" && "browserTransport" in settings
+          ? settings.browserTransport
+          : undefined;
+        setTerminalTransport(transport === "sse" ? "sse" : "ws");
+      })
+      .catch(() => {
+        if (!cancelled) setTerminalTransport("unknown");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const closeRightPanel = useCallback(() => {
     setRightPanelOpen(false);
@@ -1932,12 +1962,62 @@ export function AppShell({ appName }: { appName: string }) {
     && activeFileTab.hostId === workspaceHostId;
   const mainTabLabel = useCallback((tab: MainTab) => {
     if (tab.kind === "file") return tab.label;
+    if (tab.kind === "terminal") return tab.title || tab.cwd;
     if (!tab.sessionId) return t("appShell.newSession");
     if (selectedSession && sameSessionTarget(selectedSession, { id: tab.sessionId, hostId: tab.hostId || undefined })) {
       return selectedSession.name || selectedSession.firstMessage || t("appShell.newSession");
     }
     return tab.title || t("appShell.newSession");
   }, [selectedSession, t]);
+
+  // "New terminal here": the active tab's workspace, on this machine only (a
+  // terminal is a device-local shell, never a host-daemon or remote operation).
+  const newTerminalTarget = useMemo(() => {
+    const tab = activeMainTab;
+    if (tab?.kind === "file") return { cwd: tab.sourceCwd ?? parentDirectory(tab.path), hostId: tab.hostId };
+    if (tab?.kind === "terminal") return { cwd: tab.cwd, hostId: tab.hostId };
+    if (tab?.kind === "chat" && tab.sessionId && selectedSession && tab.sessionId === selectedSession.id) {
+      return { cwd: selectedSession.cwd, hostId: selectedSession.hostId };
+    }
+    return { cwd: activeCwd, hostId: activeHostId ?? LOCAL_HOST_ID };
+  }, [activeMainTab, selectedSession, activeCwd, activeHostId]);
+
+  const handleNewTerminal = useCallback((cwd: string | null, hostId?: string | null) => {
+    if (terminalTransport === "sse") { toast.error(t("terminal.needsWebSocket")); return; }
+    const targetHost = hostId ?? LOCAL_HOST_ID;
+    if (targetHost !== LOCAL_HOST_ID) { toast.error(t("terminal.localOnly")); return; }
+    if (!cwd) { toast.error(t("terminal.selectWorkspace")); return; }
+    const terminalId = newTerminalId();
+    setMainTabs((prev) => openTerminalTab(prev, {
+      terminalId,
+      hostId: LOCAL_HOST_ID,
+      cwd,
+      title: getFileName(cwd) || cwd,
+    }));
+    if (isCompactOverlay) setRightPanelOpen(false);
+    if (isMobile) setSidebarOpen(false);
+  }, [terminalTransport, isCompactOverlay, isMobile, t, setRightPanelOpen, setSidebarOpen]);
+
+  const newTerminalBlocked = terminalTransport === "sse";
+  const newTerminalActions = (
+    <div style={{ display: "flex", alignItems: "center", flexShrink: 0, padding: "0 2px" }}>
+      <button
+        type="button"
+        onClick={() => handleNewTerminal(newTerminalTarget.cwd, newTerminalTarget.hostId)}
+        title={newTerminalBlocked ? t("terminal.needsWebSocket") : t("appShell.newTerminal")}
+        aria-label={t("appShell.newTerminal")}
+        aria-disabled={newTerminalBlocked ? true : undefined}
+        style={{
+          display: "flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, padding: 0,
+          background: "none", border: "none", borderRadius: "var(--radius-control)",
+          color: newTerminalBlocked ? "var(--text-dim)" : "var(--text-muted)",
+          cursor: newTerminalBlocked ? "not-allowed" : "pointer", opacity: newTerminalBlocked ? 0.5 : 1,
+        }}
+      >
+        <Terminal size={13} strokeWidth={2} aria-hidden="true" />
+      </button>
+    </div>
+  );
 
   // File-panel integrations: every action works on the active tab so the right
   // panel behaves like an editor toolbar, not just a tab strip.
@@ -2238,6 +2318,7 @@ export function AppShell({ appName }: { appName: string }) {
       optimisticSession={selectedSession?.path === "" ? selectedSession : null}
       onSelectSession={handleSelectSession}
       onNewSession={handleNewSession}
+      onNewTerminal={handleNewTerminal}
       initialSessionId={initialSessionId}
       initialSessionHostId={initialNavigation.hostId}
       skipInitialProjectSelection={initialNavigation.requestedCwd !== null}
@@ -3137,6 +3218,7 @@ export function AppShell({ appName }: { appName: string }) {
             runningSessionIds={sessionActivity.running}
             awaitingInputSessionIds={sessionActivity.awaitingInput}
             attentionSessionIds={attentionSessionIds}
+            actions={newTerminalActions}
             fileActions={activeFileTab ? mainTabFileActions : undefined}
             chat={chatMainBody}
             showOnboarding={!showChat}
@@ -3158,6 +3240,14 @@ export function AppShell({ appName }: { appName: string }) {
                   cwd: tab.sourceCwd,
                   sessionId: tab.sourceSessionId,
                 })}
+              />
+            )}
+            renderTerminal={(tab, active) => (
+              <TerminalPane
+                key={tab.id}
+                tab={tab}
+                active={active}
+                blocked={terminalTransport === "sse" ? t("terminal.needsWebSocket") : null}
               />
             )}
           />

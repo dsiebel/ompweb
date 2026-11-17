@@ -186,3 +186,54 @@ test("an idle, fully read session shows neither indicator", () => {
   assert.equal(document.querySelector(".live-status-dot"), null);
   assert.equal(screen.queryByTitle("Needs your attention"), null);
 });
+
+test("a terminal tab renders its pane, stays mounted when inactive, and unmounts on close", () => {
+  const disposed = [];
+  const Probe = ({ id }) => {
+    React.useEffect(() => () => disposed.push(id), [id]);
+    return React.createElement("div", { "data-testid": `terminal-${id}` }, id);
+  };
+  const terminal = { kind: "terminal", id: "terminal:term0001", terminalId: "term0001", hostId: "local", cwd: "/work", title: "work" };
+  const view = render(React.createElement(MainTabs, {
+    tabs: [tabs[0], terminal],
+    activeTabId: "terminal:term0001",
+    onSelectTab: () => {},
+    onCloseTab: () => {},
+    chat: React.createElement("div", { "data-testid": "chat" }, "chat"),
+    renderFile: () => null,
+    renderTerminal: (tab) => React.createElement(Probe, { id: tab.terminalId }),
+    empty: React.createElement("div", { "data-testid": "empty" }, "empty"),
+  }));
+
+  assert.equal(screen.getByTestId("terminal-term0001").closest("[aria-hidden=\"true\"]"), null);
+  assert.equal(screen.getByRole("tab", { name: "work" }).getAttribute("aria-selected"), "true");
+  // The chat pane is hidden, not unmounted.
+  assert.notEqual(screen.getByTestId("chat").closest("[aria-hidden=\"true\"]"), null);
+
+  view.rerender(React.createElement(MainTabs, {
+    tabs: [tabs[0]],
+    activeTabId: tabs[0].id,
+    onSelectTab: () => {},
+    onCloseTab: () => {},
+    chat: React.createElement("div", { "data-testid": "chat" }, "chat"),
+    renderFile: () => null,
+    renderTerminal: (tab) => React.createElement(Probe, { id: tab.terminalId }),
+    empty: React.createElement("div", { "data-testid": "empty" }, "empty"),
+  }));
+  assert.deepEqual(disposed, ["term0001"]);
+  assert.equal(screen.queryByTestId("terminal-term0001"), null);
+});
+
+test("the strip shows an always-visible actions slot", () => {
+  render(React.createElement(MainTabs, {
+    tabs: [tabs[0]],
+    activeTabId: tabs[0].id,
+    onSelectTab: () => {},
+    onCloseTab: () => {},
+    chat: React.createElement("div", null, "chat"),
+    renderFile: () => null,
+    actions: React.createElement("button", { type: "button", "data-testid": "new-terminal" }, "term"),
+    empty: null,
+  }));
+  assert.ok(screen.getByTestId("new-terminal"));
+});

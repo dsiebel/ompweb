@@ -1,12 +1,10 @@
 /**
  * Pure state model for the main pane's tab workspace.
  *
- * A tab is either a chat (one per session id) or a file viewer (one per
- * host + path). Everything here is side-effect free so it can be tested
- * without React; `AppShell` holds the state and `MainTabs` renders it.
- *
- * Handoff B (terminals) adds a third `kind`; every switch over `kind` in this
- * file and in `MainTabs.tsx` must stay exhaustive.
+ * A tab is a chat (one per session id), a file viewer (one per host + path) or
+ * a terminal (one per shell, never deduped and never restored). Everything here
+ * is side-effect free so it can be tested without React; `AppShell` holds the
+ * state and `MainTabs` renders it. Every switch over `kind` stays exhaustive.
  */
 
 import { isRecord } from "@/lib/type-guards";
@@ -38,7 +36,22 @@ export interface FileMainTab {
   mode: MainTabMode;
 }
 
-export type MainTab = ChatMainTab | FileMainTab;
+/**
+ * A device-local shell (handoff B). Ephemeral by decision: the PTY dies with
+ * the tab or the page, so this tab kind is never persisted or restored.
+ */
+export interface TerminalMainTab {
+  kind: "terminal";
+  id: string;
+  /** The shell's protocol id (`lib/terminal-protocol.ts`), unique per tab. */
+  terminalId: string;
+  /** Host the terminal runs on; terminals exist only on this machine. */
+  hostId: string;
+  cwd: string;
+  title: string;
+}
+
+export type MainTab = ChatMainTab | FileMainTab | TerminalMainTab;
 
 export interface MainTabsState {
   tabs: MainTab[];
@@ -55,6 +68,10 @@ export function chatTabId(sessionId: string): string {
 
 export function fileTabId(hostId: string, path: string): string {
   return `file:${hostId}:${path}`;
+}
+
+export function terminalTabId(terminalId: string): string {
+  return `terminal:${terminalId}`;
 }
 
 /** Focus `id`, or add `tab` at the end when it is new. */
@@ -89,6 +106,15 @@ export function openFileTab(
   return upsert(state, { kind: "file", id, ...tab });
 }
 
+/** Terminals are never deduped: each opened shell is its own tab. */
+export function openTerminalTab(
+  state: MainTabsState,
+  tab: Omit<TerminalMainTab, "kind" | "id">,
+): MainTabsState {
+  const id = terminalTabId(tab.terminalId);
+  return upsert(state, { kind: "terminal", id, ...tab });
+}
+
 /** Follow a session the runner moved to a new id (ownership copy-on-write). */
 export function moveChatTab(state: MainTabsState, oldSessionId: string, newSessionId: string): MainTabsState {
   const oldId = chatTabId(oldSessionId);
@@ -116,9 +142,9 @@ export function closeTab(state: MainTabsState, id: string): MainTabsState {
   return { tabs, activeTabId: next ? next.id : null };
 }
 
-/** Close every file tab, keeping chat tabs; `keepId` stays open (Close others). */
+/** Close every file tab, keeping chat and terminal tabs; `keepId` stays open (Close others). */
 export function closeFileTabs(state: MainTabsState, keepId?: string): MainTabsState {
-  const tabs = state.tabs.filter((tab) => tab.kind === "chat" || tab.id === keepId);
+  const tabs = state.tabs.filter((tab) => tab.kind !== "file" || tab.id === keepId);
   if (tabs.length === state.tabs.length) return state;
   const activeTabId = tabs.some((tab) => tab.id === state.activeTabId)
     ? state.activeTabId
@@ -169,6 +195,8 @@ function parseTab(raw: unknown): MainTab | null {
       mode: raw.mode as MainTabMode,
     };
   }
+  // A terminal never survives a reload: its PTY dies with the page, so a
+  // persisted one is dropped rather than resurrected as a dead pane.
   return null;
 }
 
@@ -205,9 +233,12 @@ export function restoreMainTabs(raw: unknown, options: RestoreOptions = {}): Mai
   return { tabs, activeTabId };
 }
 
-/** The persisted shape; the transient new-session tab is left out. */
+/** The persisted shape; the transient new-session tab and every terminal are left out. */
 export function serializeMainTabs(state: MainTabsState): string {
-  const tabs = state.tabs.filter((tab) => tab.kind !== "chat" || tab.sessionId !== "");
+  const tabs = state.tabs.filter((tab) => {
+    if (tab.kind === "terminal") return false;
+    return tab.kind !== "chat" || tab.sessionId !== "";
+  });
   return JSON.stringify({
     tabs,
     // Never point the restored active tab at a tab that was not persisted.
@@ -222,4 +253,8 @@ export function isFileTab(tab: MainTab | null): tab is FileMainTab {
 
 export function isChatTab(tab: MainTab | null): tab is ChatMainTab {
   return tab?.kind === "chat";
+}
+
+export function isTerminalTab(tab: MainTab | null): tab is TerminalMainTab {
+  return tab?.kind === "terminal";
 }

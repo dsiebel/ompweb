@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { MessageCircleQuestion, MessageSquareText, X } from "lucide-react";
+import { MessageCircleQuestion, MessageSquareText, SquareTerminal, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { getFileIcon } from "./FileIcons";
 import { RunningSessionIndicator } from "./SessionSidebar-chrome";
-import type { FileMainTab, MainTab } from "./main-tabs";
+import type { FileMainTab, MainTab, TerminalMainTab } from "./main-tabs";
 
 interface Props {
   tabs: MainTab[];
@@ -35,6 +35,10 @@ interface Props {
    * inactive) so a tab switch keeps its rendered content and scroll position.
    */
   renderFile: (tab: FileMainTab, active: boolean) => ReactNode;
+  /** Renders one terminal tab. Terminals stay mounted like file tabs; each owns its socket. */
+  renderTerminal?: (tab: TerminalMainTab, active: boolean) => ReactNode;
+  /** Always-visible strip toolbar (e.g. "new terminal"), beside the active file tab's actions. */
+  actions?: ReactNode;
   /** Shown when no tab is open at all. */
   empty: ReactNode;
   /** With no tab open: show the chat's onboarding screen instead of the empty hint. */
@@ -48,6 +52,8 @@ function Label({ tab, labelFor }: { tab: MainTab; labelFor?: (tab: MainTab) => s
       return <>{tab.title || tab.sessionId}</>;
     case "file":
       return <>{tab.label}</>;
+    case "terminal":
+      return <>{tab.title || tab.cwd}</>;
   }
 }
 
@@ -58,6 +64,8 @@ function TabIcon({ tab }: { tab: MainTab }) {
       return <MessageSquareText size={13} strokeWidth={2} aria-hidden="true" />;
     case "file":
       return getFileIcon(tab.label, 13);
+    case "terminal":
+      return <SquareTerminal size={13} strokeWidth={2} aria-hidden="true" />;
   }
 }
 
@@ -67,6 +75,8 @@ function tabTitle(tab: MainTab, labelFor?: (tab: MainTab) => string): string {
       return labelFor ? labelFor(tab) : tab.title || tab.sessionId;
     case "file":
       return tab.path;
+    case "terminal":
+      return tab.title || tab.cwd;
   }
 }
 
@@ -88,7 +98,7 @@ function paneStyle(active: boolean, flex: boolean): CSSProperties {
  * underline, close button) but keeps its own semantics: every tab here is
  * content, not a right-panel navigation view.
  */
-export function MainTabs({ tabs, activeTabId, onSelectTab, onCloseTab, labelFor, runningSessionIds, awaitingInputSessionIds, attentionSessionIds, fileActions, chat, renderFile, empty, showOnboarding = false }: Props) {
+export function MainTabs({ tabs, activeTabId, onSelectTab, onCloseTab, labelFor, runningSessionIds, awaitingInputSessionIds, attentionSessionIds, fileActions, actions, chat, renderFile, renderTerminal, empty, showOnboarding = false }: Props) {
   const { t } = useI18n();
   const listRef = useRef<HTMLDivElement>(null);
   const [hoveredClose, setHoveredClose] = useState<string | null>(null);
@@ -269,6 +279,7 @@ export function MainTabs({ tabs, activeTabId, onSelectTab, onCloseTab, labelFor,
             );
           })}
         </div>
+        {actions}
         {fileActions}
       </div>
       )}
@@ -283,6 +294,14 @@ export function MainTabs({ tabs, activeTabId, onSelectTab, onCloseTab, labelFor,
                 return (
                   <div key={tab.id} aria-hidden={!isActive} style={paneStyle(isActive, false)}>
                     {renderFile(tab, isActive)}
+                  </div>
+                );
+              })}
+              {tabs.filter((tab): tab is TerminalMainTab => tab.kind === "terminal").map((tab) => {
+                const isActive = tab.id === activeTabId;
+                return (
+                  <div key={tab.id} aria-hidden={!isActive} style={paneStyle(isActive, true)}>
+                    {renderTerminal?.(tab, isActive)}
                   </div>
                 );
               })}

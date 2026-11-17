@@ -1,0 +1,295 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Terminal } from "@xterm/xterm";
+import type { FitAddon } from "@xterm/addon-fit";
+import { ChevronDown, ClipboardPaste, Keyboard, X } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
+import { TerminalClient, type TerminalClientStatus } from "@/lib/terminal-client";
+import { asBracketedPaste } from "@/lib/terminal-input";
+import type { TerminalMainTab } from "./main-tabs";
+
+interface Props {
+  tab: TerminalMainTab;
+  /** Only the active terminal fits itself to its container. */
+  active: boolean;
+  /** Why this pane cannot run (SSE transport, unsupported host), or null. */
+  blocked?: string | null;
+}
+
+/** Coarse pointers (phones, tablets) have no Esc/Tab/arrow keys on the soft keyboard. */
+function coarsePointer(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(pointer: coarse)").matches;
+}
+
+function themeColors(): { background: string; foreground: string; cursor: string; selection: string; font: string } {
+  const styles = getComputedStyle(document.documentElement);
+  const read = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback;
+  return {
+    // xterm paints on a canvas, so CSS variables must be resolved here.
+    background: read("--bg-panel", "#1c1917"),
+    foreground: read("--text", "#e7e5e4"),
+    cursor: read("--accent", "#f59e0b"),
+    selection: read("--bg-selected", "#44403c"),
+    font: read("--font-mono", "ui-monospace, SFMono-Regular, Menlo, monospace"),
+  };
+}
+
+function ctrlSequence(data: string): string | null {
+  if (data.length !== 1) return null;
+  const code = data.toUpperCase().charCodeAt(0);
+  if (code >= 64 && code <= 95) return String.fromCharCode(code & 0x1f);
+  if (data === "?") return "\x7f";
+  return null;
+}
+
+/**
+ * One device-local shell. xterm is the emulator; `TerminalClient` owns the
+ * socket and the reconnect grace. The pane is mounted for as long as its tab
+ * exists (hidden panes stay mounted so scroll and running programs survive a
+ * tab switch); unmounting closes the shell.
+ */
+export function TerminalPane({ tab, active, blocked = null }: Props) {
+  const { t } = useI18n();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const clientRef = useRef<TerminalClient | null>(null);
+  const termRef = useRef<Terminal | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
+  const stickyCtrlRef = useRef(false);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const [status, setStatus] = useState<TerminalClientStatus>("connecting");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [exited, setExited] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(() => coarsePointer());
+  const [stickyCtrl, setStickyCtrl] = useState(false);
+  const exitedRef = useRef(exited);
+  exitedRef.current = exited;
+
+  const writeDim = useCallback((text: string) => {
+    termRef.current?.write(`\r\n\x1b[2m${text}\x1b[0m\r\n`);
+  }, []);
+
+  useEffect(() => {
+    if (blocked) return;
+    const container = containerRef.current;
+    if (!container) return;
+    let disposed = false;
+    let observer: ResizeObserver | null = null;
+    let detachResize: (() => void) | null = null;
+
+    void (async () => {
+      const [{ Terminal }, { FitAddon }] = await Promise.all([
+        import("@xterm/xterm"),
+        import("@xterm/addon-fit"),
+      ]);
+      if (disposed) return;
+      const colors = themeColors();
+      const term = new Terminal({
+        convertEol: false,
+        cursorBlink: true,
+        scrollback: 5000,
+        fontSize: 12.5,
+        fontFamily: colors.font,
+        lineHeight: 1.2,
+        theme: {
+          background: colors.background,
+          foreground: colors.foreground,
+          cursor: colors.cursor,
+          selectionBackground: colors.selection,
+        },
+      });
+      const fit = new FitAddon();
+      term.loadAddon(fit);
+      term.open(container);
+      termRef.current = term;
+      fitRef.current = fit;
+      try {
+        fit.fit();
+      } catch {
+        // A zero-size mount (hidden or still laying out) fits on the next resize.
+      }
+
+      // Ctrl+C with a selection is the browser's copy, as in a desktop terminal.
+      term.attachCustomKeyEventHandler((event) => !(
+        event.type === "keydown"
+        && (event.ctrlKey || event.metaKey)
+        && !event.shiftKey
+        && event.key.toLowerCase() === "c"
+        && term.hasSelection()
+      ));
+
+      const client = new TerminalClient({
+        onStatus: (next) => {
+          if (!disposed) setStatus(next);
+        },
+        onOutput: (_id, data) => {
+          term.write(data);
+        },
+        onReady: (_id, _pid, resumed) => {
+          if (disposed) return;
+          setNotice(null);
+          setExited(false);
+          if (resumed) writeDim(t("terminal.reconnected"));
+        },
+        onExit: (_id, code) => {
+          if (disposed) return;
+          setExited(true);
+          writeDim(code === 0 ? t("terminal.exited") : t("terminal.exitedCode", { code }));
+        },
+        onError: (_id, code, message) => {
+          if (disposed) return;
+          if (code === "disconnected" || code === "terminal_gone") {
+            setExited(true);
+            setNotice(message);
+            writeDim(message);
+            return;
+          }
+          setNotice(message);
+          writeDim(message);
+        },
+      });
+      clientRef.current = client;
+      client.open(tab.terminalId, tab.cwd, term.cols, term.rows);
+      term.onData((data) => {
+        if (exitedRef.current) return;
+        const ctrl = stickyCtrlRef.current ? ctrlSequence(data) : null;
+        if (ctrl) {
+          stickyCtrlRef.current = false;
+          setStickyCtrl(false);
+          client.write(tab.terminalId, ctrl);
+          return;
+        }
+        if (stickyCtrlRef.current) return;
+        client.write(tab.terminalId, data);
+      });
+
+      const fitNow = () => {
+        if (disposed || !activeRef.current) return;
+        try {
+          fit.fit();
+        } catch {
+          return;
+        }
+        if (term.cols >= 2 && term.rows >= 1) client.resize(tab.terminalId, term.cols, term.rows);
+      };
+      observer = new ResizeObserver(() => fitNow());
+      observer.observe(container);
+      const handleWindowResize = () => fitNow();
+      window.addEventListener("resize", handleWindowResize);
+      detachResize = () => window.removeEventListener("resize", handleWindowResize);
+    })();
+
+    return () => {
+      disposed = true;
+      observer?.disconnect();
+      detachResize?.();
+      clientRef.current?.dispose();
+      clientRef.current = null;
+      termRef.current?.dispose();
+      termRef.current = null;
+      fitRef.current = null;
+    };
+    // tab.id/terminalId never change for a mounted pane; cwd is fixed at open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blocked, tab.terminalId, tab.cwd]);
+
+  // Coming back to a hidden pane re-fits it: its container had no meaningful
+  // size while it was inactive, and the shell needs the new cols/rows.
+  useEffect(() => {
+    if (!active || blocked) return;
+    const frame = requestAnimationFrame(() => {
+      const term = termRef.current;
+      const fit = fitRef.current;
+      if (!term || !fit) return;
+      try {
+        fit.fit();
+      } catch {
+        return;
+      }
+      if (term.cols >= 2 && term.rows >= 1) clientRef.current?.resize(tab.terminalId, term.cols, term.rows);
+      term.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, blocked, tab.terminalId]);
+
+  const send = useCallback((data: string) => {
+    clientRef.current?.write(tab.terminalId, data);
+    termRef.current?.focus();
+  }, [tab.terminalId]);
+
+  const paste = useCallback(async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) send(asBracketedPaste(text));
+    } catch {
+      // Clipboard permission denied: nothing to paste.
+    }
+  }, [send]);
+
+  const toggleStickyCtrl = useCallback(() => {
+    stickyCtrlRef.current = !stickyCtrlRef.current;
+    setStickyCtrl(stickyCtrlRef.current);
+    termRef.current?.focus();
+  }, []);
+
+  if (blocked) {
+    return (
+      <div className="terminal-pane terminal-blocked" role="note">
+        <div className="terminal-blocked-inner">
+          <Keyboard size={18} aria-hidden="true" />
+          <p>{blocked}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const connecting = status !== "open" && !exited && notice === null;
+
+  return (
+    <div className="terminal-pane" data-exited={exited ? "true" : undefined}>
+      <div className="terminal-header">
+        <span className="terminal-cwd" title={tab.cwd}>{tab.cwd}</span>
+        <span className="terminal-state" aria-live="polite">
+          {connecting ? t("terminal.connecting") : exited ? t("terminal.closed") : t("terminal.connected")}
+        </span>
+        <button
+          type="button"
+          className="terminal-icon-button"
+          onClick={() => setKeysOpen((open) => !open)}
+          title={t("terminal.toggleKeys")}
+          aria-label={t("terminal.toggleKeys")}
+          aria-pressed={keysOpen}
+        >
+          {keysOpen ? <ChevronDown size={13} aria-hidden="true" /> : <Keyboard size={13} aria-hidden="true" />}
+        </button>
+      </div>
+      <div ref={containerRef} className="terminal-screen" />
+      {keysOpen && (
+        <div className="terminal-keys" role="toolbar" aria-label={t("terminal.keys")}>
+          <button type="button" onClick={() => send("\x1b")}>Esc</button>
+          <button type="button" onClick={() => send("\t")}>Tab</button>
+          <button
+            type="button"
+            className={stickyCtrl ? "is-on" : undefined}
+            aria-pressed={stickyCtrl}
+            onClick={toggleStickyCtrl}
+            title={t("terminal.stickyCtrlHint")}
+          >Ctrl</button>
+          <button type="button" onClick={() => send("\x03")}>^C</button>
+          <button type="button" onClick={() => send("\x1b[A")} aria-label={t("terminal.arrowUp")}>↑</button>
+          <button type="button" onClick={() => send("\x1b[B")} aria-label={t("terminal.arrowDown")}>↓</button>
+          <button type="button" onClick={() => send("\x1b[D")} aria-label={t("terminal.arrowLeft")}>←</button>
+          <button type="button" onClick={() => send("\x1b[C")} aria-label={t("terminal.arrowRight")}>→</button>
+          <button type="button" onClick={() => void paste()}>
+            <ClipboardPaste size={13} aria-hidden="true" /> {t("terminal.paste")}
+          </button>
+          <button type="button" className="terminal-keys-hide" onClick={() => setKeysOpen(false)} aria-label={t("terminal.hideKeys")}>
+            <X size={12} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

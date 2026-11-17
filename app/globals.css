@@ -2,6 +2,7 @@
    on Windows, where a parent user-profile package can make the scanner walk
    protected junctions such as "My Documents" during production builds. */
 @import "tailwindcss" source(none);
+@import "@xterm/xterm/css/xterm.css";
 
 /* Table charts use native text, not a scaled terminal bitmap. */
 .table-auto-chart { margin: 12px 0 20px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--bg-panel); container: tablechart / inline-size; }
@@ -5166,3 +5167,24 @@ html[data-touch-targets="accessible"] :is(.extension-choice, .extension-field) {
 .session-search-match:hover:not(:disabled) {
   background: var(--bg-hover);
 }
+
+/* Main-pane terminals (components/TerminalPane.tsx). xterm paints into
+   .terminal-screen; everything else is the strip above it and the optional
+   extra-key row for soft keyboards. */
+.terminal-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg-panel); }
+.terminal-header { display: flex; align-items: center; gap: 8px; flex-shrink: 0; height: 24px; padding: 0 8px; border-bottom: 1px solid var(--border); font-size: 11px; color: var(--text-muted); }
+.terminal-cwd { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); direction: rtl; text-align: left; }
+.terminal-state { flex-shrink: 0; color: var(--text-dim); }
+.terminal-icon-button { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; background: none; border: none; border-radius: var(--radius-control); color: var(--text-dim); cursor: pointer; }
+.terminal-icon-button:hover { background: var(--bg-hover); color: var(--text); }
+.terminal-screen { flex: 1; min-height: 0; padding: 4px 6px; overflow: hidden; background: var(--bg-panel); }
+.terminal-screen .xterm { height: 100%; }
+.terminal-screen .xterm-viewport { background-color: transparent !important; }
+.terminal-keys { display: flex; align-items: center; gap: 3px; flex-shrink: 0; padding: 4px 6px; overflow-x: auto; border-top: 1px solid var(--border); background: var(--bg); }
+.terminal-keys button { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; flex-shrink: 0; background: var(--bg-hover); border: 1px solid var(--border); border-radius: var(--radius-control); color: var(--text); font-size: 11px; cursor: pointer; }
+.terminal-keys button:hover { background: var(--bg-selected); }
+.terminal-keys button.is-on { border-color: var(--accent); color: var(--accent); }
+.terminal-keys .terminal-keys-hide { margin-left: auto; padding: 0 6px; color: var(--text-dim); }
+.terminal-blocked { align-items: center; justify-content: center; padding: 24px; text-align: center; }
+.terminal-blocked-inner { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 380px; color: var(--text-muted); font-size: 12.5px; line-height: 1.6; }
+.terminal-blocked-inner p { margin: 0; }

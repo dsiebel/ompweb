@@ -18,7 +18,7 @@ import { comparableProjectPath } from "@/lib/comparable-path";
 import { initialSessionMatches } from "@/lib/initial-navigation";
 import type { SearchMatchTarget } from "./SessionSearchMatches";
 import { compileSearchQuery, scoreSearchFields, searchField, TITLE_WEIGHT } from "@/lib/session-search";
-import { Archive, ArrowDownUp, ArrowLeft, ArrowRight, Check, ChevronRight, FileUp, Loader2, Plus, RefreshCw, Search, Settings2, SlidersHorizontal, X } from "lucide-react";
+import { Archive, ArrowDownUp, ArrowLeft, ArrowRight, Check, ChevronRight, FileUp, Loader2, Plus, RefreshCw, Search, Settings2, SlidersHorizontal, Terminal, X } from "lucide-react";
 import { publishSessionsChanged } from "@/lib/session-change-bus";
 import { openEventStream } from "@/lib/event-stream";
 import {
@@ -74,6 +74,8 @@ interface Props {
   optimisticSession?: SessionInfo | null;
   onSelectSession: (session: SessionInfo, isRestore?: boolean) => void;
   onNewSession?: (sessionId: string, cwd: string | null, hostId?: string, project?: ManagedProject) => void;
+  /** Open a device-local shell in the selected workspace (this machine only). */
+  onNewTerminal?: (cwd: string, hostId: string) => void;
   initialSessionId?: string | null;
   initialSessionHostId?: string;
   skipInitialProjectSelection?: boolean;
@@ -143,7 +145,7 @@ function loadCollapsedHosts(): Set<string> {
   }
 }
 
-export const SessionSidebar = memo(function SessionSidebar({ selectedSessionId, optimisticSession, onSelectSession, onNewSession, initialSessionId, initialSessionHostId, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, selectedHostId: selectedHostIdProp, selectedLogicalProjectKey, onCwdChange, onWorkspaceOptionsChange, onWorktreeContextChange, addProjectOpen, addProjectHostId = LOCAL_HOST_ID, setAddProjectOpen, usageVisible = true, onOpenSettings, onOpenArchive, navigation, updateAvailable, settingsOpen = false, onClose, onSearchQueryChange, onOpenSearchMatch }: Props) {
+export const SessionSidebar = memo(function SessionSidebar({ selectedSessionId, optimisticSession, onSelectSession, onNewSession, onNewTerminal, initialSessionId, initialSessionHostId, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, selectedHostId: selectedHostIdProp, selectedLogicalProjectKey, onCwdChange, onWorkspaceOptionsChange, onWorktreeContextChange, addProjectOpen, addProjectHostId = LOCAL_HOST_ID, setAddProjectOpen, usageVisible = true, onOpenSettings, onOpenArchive, navigation, updateAvailable, settingsOpen = false, onClose, onSearchQueryChange, onOpenSearchMatch }: Props) {
 
 
   const { t } = useI18n();
@@ -1376,6 +1378,8 @@ export const SessionSidebar = memo(function SessionSidebar({ selectedSessionId, 
   }, [selectedCwd, selectedHostId, selectedPoolProject, onNewSession, hostUnavailableReason]);
   const newSessionBlockedReason = selectedPoolProject ? null : hostUnavailableReason(selectedHostId);
   const newSessionEnabled = Boolean(selectedCwd || selectedPoolProject) && newSessionBlockedReason === null;
+  // A terminal is a shell on the web server's machine, so only a local workspace can open one.
+  const terminalEnabled = Boolean(selectedCwd) && !selectedPoolProject && selectedHostId === LOCAL_HOST_ID && Boolean(onNewTerminal);
 
   const [importing, setImporting] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -1586,6 +1590,7 @@ export const SessionSidebar = memo(function SessionSidebar({ selectedSessionId, 
             void handleImportSession(file);
           }}
         />
+        <div style={{ display: "flex", gap: 6, alignItems: "stretch" }}>
         <button
           onClick={handleNewSession}
           disabled={!selectedCwd && !selectedPoolProject}
@@ -1594,7 +1599,7 @@ export const SessionSidebar = memo(function SessionSidebar({ selectedSessionId, 
           className="sidebar-new-session"
           title={newSessionBlockedReason ?? (selectedPoolProject ? t("sessionSidebar.newSessionIn", { cwd: selectedPoolProject.alias ?? selectedPoolProject.name ?? selectedPoolProject.origin ?? "" }) : selectedCwd ? t("sessionSidebar.newSessionIn", { cwd: selectedCwd }) : t("sessionSidebar.selectProjectFirst"))}
           style={{
-            width: "100%",
+            flex: 1,
             height: 38,
             boxSizing: "border-box",
             display: "flex",
@@ -1626,6 +1631,32 @@ export const SessionSidebar = memo(function SessionSidebar({ selectedSessionId, 
           <span>{t("sessionSidebar.new")}</span>
           {newSessionBlockedReason && <span id="sidebar-new-session-reason" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0, 0, 0, 0)", whiteSpace: "nowrap" }}>{newSessionBlockedReason}</span>}
         </button>
+        <button
+          type="button"
+          onClick={() => { if (selectedCwd) onNewTerminal?.(selectedCwd, selectedHostId); }}
+          disabled={!terminalEnabled}
+          aria-disabled={terminalEnabled ? undefined : true}
+          title={terminalEnabled ? t("sessionSidebar.newTerminalHere", { cwd: selectedCwd ?? "" }) : t("terminal.localOnly")}
+          aria-label={t("appShell.newTerminal")}
+          style={{
+            width: 38,
+            height: 38,
+            flexShrink: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            background: "var(--bg-hover)",
+            border: "1px solid var(--border)",
+            borderRadius: "var(--radius-control)",
+            color: terminalEnabled ? "var(--text-muted)" : "var(--text-dim)",
+            cursor: terminalEnabled ? "pointer" : "not-allowed",
+            opacity: terminalEnabled ? 1 : 0.5,
+            transition: SIDEBAR_BUTTON_TRANSITION,
+          }}
+        >
+          <Terminal size={15} strokeWidth={2} aria-hidden="true" />
+        </button>
+        </div>
       </div>
 
       {/* Workspaces section header: label + search / sort / filter / add */}
